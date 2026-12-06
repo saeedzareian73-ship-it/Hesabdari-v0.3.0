@@ -127,4 +127,7 @@ button[data-action="add-adjustment"]{background:#654a91;color:#fff}
 .account-status-breakdown>div>b{font-size:12px;direction:ltr}
 .account-status-breakdown .green{color:var(--green-2)}.account-status-breakdown .red{color:var(--red)}
 @media(max-width:380px){.account-status-breakdown{grid-template-columns:1fr}}
+.phrase-edit-toolbar{position:sticky;top:72px;z-index:18;display:flex;align-items:center;justify-content:space-between;gap:8px;margin:-4px 0 12px;padding:9px 11px;border:1px solid #e7a63a;background:#fff8e7;color:#70501c;border-radius:12px;font-size:11px;box-shadow:0 2px 9px #0001}
+.phrase-edit-mode #main h1,.phrase-edit-mode #main h2,.phrase-edit-mode #main h3,.phrase-edit-mode #main h4,.phrase-edit-mode #main label,.phrase-edit-mode #main button,.phrase-edit-mode #main p,.phrase-edit-mode #main small,.phrase-edit-mode #main b,.phrase-edit-mode #main strong,.phrase-edit-mode #main th,.phrase-edit-mode #main td,.phrase-edit-mode #main span{outline:1px dashed #e2a632;outline-offset:2px;cursor:crosshair}
+
 
