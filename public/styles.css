@@ -7,6 +7,25 @@
 .unit-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 38px;gap:7px;margin-bottom:8px}.unit-row input{width:100%;min-width:0;border:1px solid #dce5df;border-radius:11px;padding:9px;background:#fff;min-height:40px}.unit-row .btn{padding:5px;min-height:38px}
 @media(max-width:380px){.line-bottom{grid-template-columns:1fr 1fr}.line-total{grid-column:1/-1;padding:3px 0}.unit-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 34px}}
 
+:root{--contrast-level:20%;--row-alt:color-mix(in srgb,var(--card) calc(100% - var(--contrast-level)),var(--green-soft) var(--contrast-level));--section-line:color-mix(in srgb,#cbd8d1 calc(100% - var(--contrast-level)),var(--green) var(--contrast-level))}
+.list{overflow:hidden;border:1px solid var(--section-line);border-radius:13px}
+.list-row{border-bottom:1px solid var(--section-line)}
+.list>.list-row:nth-child(odd),.counterparty-row:nth-child(odd),tbody tr:nth-child(odd){background:var(--row-alt)}
+thead th{background:#e4eee9;border-bottom:2px solid #b9cbc1}
+.card+.card{border-color:var(--section-line)}
+.filter-line{gap:9px;justify-content:space-between}
+.filter-line>label{flex:0 1 auto;white-space:nowrap}
+.filter-line>.sort-select,.filter-line>select{flex:1;min-width:0}
+.row-actions{display:flex;gap:6px;flex-wrap:wrap}
+.stock-row{font-size:14px}.stock-highlight{font-size:17px;font-weight:800;color:var(--ink)}
+button[data-action="add-invoice"]{background:#267252;color:#fff}
+button[data-action="add-payment"]{background:#276b91;color:#fff}
+button[data-action="add-adjustment-payment"]{background:#a66a1f;color:#fff}
+button[data-action="add-adjustment"]{background:#654a91;color:#fff}
+.brand-mark img{width:100%;height:100%;object-fit:cover;border-radius:inherit}
+.profile-picture-row{display:flex;align-items:center;gap:12px;margin-bottom:12px}.profile-picture-preview{width:64px;height:64px;object-fit:cover;border-radius:16px;border:1px solid var(--section-line)}.profile-placeholder{display:grid;place-items:center;background:var(--green-soft);color:var(--green);font-size:30px;font-weight:800}
+.calendar-selectors{display:flex;align-items:center;gap:6px;flex:1;justify-content:center}.calendar-selectors select{border:1px solid var(--line);border-radius:8px;padding:5px;background:#fff;color:var(--ink);font-weight:700;max-width:145px}
+
 /* نسخه ۰.۳: تقویم شمسی، دکمه برگشت و اعداد صحیح */
 .top-actions{display:flex;align-items:center;gap:7px}.back-btn{font-size:22px;display:grid;place-items:center}
 .date-input-wrap{display:flex;gap:7px;align-items:stretch}.date-input-wrap input{flex:1;min-width:0;background:#fbfdfb;cursor:pointer}.date-picker-btn{border:1px solid #dce5df;background:#f3f7f4;color:var(--green);border-radius:11px;padding:7px 10px;min-width:78px;font-size:11px;font-weight:700}
@@ -108,3 +127,4 @@
 .account-status-breakdown>div>b{font-size:12px;direction:ltr}
 .account-status-breakdown .green{color:var(--green-2)}.account-status-breakdown .red{color:var(--red)}
 @media(max-width:380px){.account-status-breakdown{grid-template-columns:1fr}}
+
