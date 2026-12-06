@@ -55,7 +55,7 @@ async function handle(request: Request, bindings: Env) {
   try {
     if (path === "/api/session" && request.method === "POST") {
       let user = await userFrom(request, DB), headers: HeadersInit = {};
-      if (!user) { const uid = await ensureGuest(DB), token = await newSession(DB, uid); user = await userFrom(new Request(request, { headers: { cookie: cookie(token, 30 * 86400) } }), DB); headers = { "set-cookie": cookie(token, 30 * 86400) }; }
+      if (!user) { const uid = await ensureGuest(DB), token = await newSession(DB, uid); user = await userFrom(new Request(request.url, { headers: { cookie: cookie(token, 30 * 86400) } }), DB); headers = { "set-cookie": cookie(token, 30 * 86400) }; }
       return json({ user: { uid: user!.uid, email: user!.email, displayName: user!.displayName, isAnonymous: user!.isAnonymous }, entitlement: await entitlement(user!) }, 200, headers);
     }
     if (path === "/api/auth/logout" && request.method === "POST") {
@@ -79,7 +79,7 @@ async function handle(request: Request, bindings: Env) {
           DB.prepare("DELETE FROM sessions WHERE token_hash=?").bind(await digest(getCookie(request))),
         ]);
       }
-      const token = await newSession(DB, uid), account = await userFrom(new Request(request, { headers: { cookie: cookie(token, 30 * 86400) } }), DB);
+      const token = await newSession(DB, uid), account = await userFrom(new Request(request.url, { headers: { cookie: cookie(token, 30 * 86400) } }), DB);
       return json({ user: { uid, email, displayName: String(claims.name || ""), isAnonymous: false }, entitlement: await entitlement(account!), pendingTrialUid: guest && guest.uid !== uid ? guest.uid : "" }, 200, { "set-cookie": cookie(token, 30 * 86400) });
     }
     const user = await userFrom(request, DB);
@@ -129,4 +129,5 @@ async function handle(request: Request, bindings: Env) {
 }
 
 export default { fetch(request: Request, bindings: Env) { return handle(request, bindings); } } satisfies ExportedHandler<Env>;
+
 
