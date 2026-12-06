@@ -81,7 +81,7 @@
   let pageStack=[], calendarState=null, cloudStatus='not-configured', cloudUser=null, cloudSyncReady=false, cloudSyncBusy=false, cloudSyncTimer=null, suppressCloudSync=false;
   let accessGranted=false, accessUid=null, activeDatabaseUid=null, offlineSession=false, authReady=false, manualLoginInProgress=false, accessWatchUnsubscribe=null, authTransitionPromise=null, authTransitionUid=null, reconnectPromise=null, syncEpoch=0;
   let lastSeenLogoutSignal='', logoutChannel=null, entitlementTimer=null;
-  let phraseEditMode=false, phraseEditTarget=null, phraseCatalogRecords=new Map();
+  let phraseEditMode=false, phraseEditTarget=null, phraseCatalogRecords=new Map(), phraseCatalogReturn=false;
 
   function openDb(name=DB_NAME){
     return new Promise((resolve,reject)=>{
@@ -768,7 +768,7 @@
     const target=phraseEditTarget;if(!target||target.automatic)return;
     const text=$('#phrase-edit-text')?.value.trim();if(!text){toast('عبارت نمی‌تواند خالی باشد.');return;}
     data.uiTextStyles={...(data.uiTextStyles||{}),[target.key]:{text,fontSize:Math.max(10,Math.min(40,Number($('#phrase-edit-size')?.value)||14)),bold:!!$('#phrase-edit-bold')?.checked,offsetX:Math.max(-20,Math.min(20,Number($('#phrase-edit-x')?.value)||0)),offsetY:Math.max(-20,Math.min(20,Number($('#phrase-edit-y')?.value)||0))}};
-    phraseEditTarget=null;await dbSave();closeModal();render();toast('ظاهر این عبارت ذخیره شد.');
+    phraseEditTarget=null;await dbSave();closeModal();if(phraseCatalogReturn){phraseCatalogReturn=false;openPhraseCatalog();}else render();toast('ظاهر این عبارت ذخیره شد.');
   }
   function openPhraseCatalog(){
     const previousPage=page,previousSearch=currentSearch,records=new Map(),renderers={dashboard:renderDashboard,customers:renderCustomers,'customer-detail':renderCustomerDetail,products:renderProducts,inventory:renderInventory,invoices:renderInvoices,payments:renderPayments,expenses:renderExpenses,reports:renderReports,settings:renderSettings,checks:renderChecks,more:renderMore,backup:renderBackup};
@@ -1068,7 +1068,7 @@
       case 'enable-phrase-edit':togglePhraseEdit(true);break;
       case 'disable-phrase-edit':togglePhraseEdit(false);break;
       case 'phrase-catalog':openPhraseCatalog();break;
-      case 'edit-phrase-catalog':{const record=phraseCatalogRecords.get(targetId);if(record){const el=document.createElement('span');el.dataset.phraseKey=record.key;el.dataset.phraseSource=record.source;el.dataset.phraseAutomatic=String(record.automatic);el.textContent=record.source;phraseEditorForm(el);}break;}
+      case 'edit-phrase-catalog':{const record=phraseCatalogRecords.get(targetId);if(record){phraseCatalogReturn=true;const el=document.createElement('span');el.dataset.phraseKey=record.key;el.dataset.phraseSource=record.source;el.dataset.phraseAutomatic=String(record.automatic);el.textContent=record.source;phraseEditorForm(el);}break;}
       case 'save-phrase-edit':savePhraseCustomization().catch(err=>{console.error(err);toast('ذخیره عبارت انجام نشد.');});break;
       case 'reset-accounting':openResetDialog();break;
       case 'reset-confirm':performAccountingReset().catch(err=>{console.error(err);toast('ریست اطلاعات انجام نشد.');});break;
@@ -1078,7 +1078,7 @@
       case 'cloud-sync-now':syncWithCloud({startup:true});break;
       case 'cloud-signout':cloudLogout();break;
       case 'copy-cloud-uid':if(cloudUser?.uid)navigator.clipboard?.writeText(cloudUser.uid).then(()=>toast('شناسه کاربری کپی شد.')).catch(()=>toast('کپی شناسه انجام نشد.'));break;
-      case 'close-modal':if(pendingInvoiceModal)resumeInvoiceModal();else closeModal();break;
+      case 'close-modal':if(pendingInvoiceModal)resumeInvoiceModal();else if(phraseCatalogReturn){phraseCatalogReturn=false;closeModal();openPhraseCatalog();}else closeModal();break;
       case 'dismiss-setup-tip':closeModal();break;
       case 'home-tab-counterparties':homeTab='counterparties';currentSearch='';render();break;
       case 'home-tab-transactions':homeTab='transactions';currentSearch='';render();break;
