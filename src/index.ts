@@ -6,7 +6,7 @@ interface Env {
   ADMIN_EMAIL: string;
   ASSETS: Fetcher;
 }
-type Identity = { uid: string; email: string; displayName: string; isAnonymous: boolean; approved: boolean; trialStartedAt: number };
+type Identity = { isAdmin: boolean; uid: string; email: string; displayName: string; isAnonymous: boolean; approved: boolean; trialStartedAt: number };
 const TRIAL_MS = 20 * 86400000;
 const LIMITS = { invoices: 10, workspaces: 5, products: 10 };
 const COOKIE = "dh_session";
@@ -19,14 +19,14 @@ function cookie(value: string, maxAge: number) { return `${COOKIE}=${value}; Pat
 function getCookie(request: Request) { return request.headers.get("cookie")?.split(";").map(x => x.trim()).find(x => x.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1) || ""; }
 async function digest(value: string) { const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)); return [...new Uint8Array(bytes)].map(x => x.toString(16).padStart(2, "0")).join(""); }
 async function body(request: Request) { try { return await request.json() as Record<string, unknown>; } catch { throw new Error("درخواست ارسالی معتبر نیست."); } }
-async function userFrom(request: Request, db: D1Database): Promise<Identity | null> {
+async function userFrom(request: Request, db: D1Database, admins: string): Promise<Identity | null> {
   const raw = getCookie(request); if (!raw) return null;
   const result = await db.prepare(`SELECT u.uid,u.email,u.display_name,u.is_anonymous,u.approved,u.trial_started_at FROM sessions s JOIN users u ON u.uid=s.uid WHERE s.token_hash=? AND s.expires_at>?`).bind(await digest(raw), Date.now()).first<any>();
-  return result ? { uid: result.uid, email: result.email || "", displayName: result.display_name || "", isAnonymous: !!result.is_anonymous, approved: !!result.approved, trialStartedAt: Number(result.trial_started_at) } : null;
+  return result ? { uid: result.uid, email: result.email || "", displayName: result.display_name || "", isAnonymous: !!result.is_anonymous, isAdmin: !result.is_anonymous && !!result.email && admins.toLowerCase().split(",").includes(result.email.toLowerCase()), approved: !!result.approved, trialStartedAt: Number(result.trial_started_at) } : null;
 }
 async function entitlement(user: Identity) {
   const ends = user.trialStartedAt + TRIAL_MS;
-  return { enabled: user.approved || Date.now() < ends, trialActive: !user.approved && Date.now() < ends, trialStartedAt: user.trialStartedAt, trialEndsAt: ends, invoiceLimit: LIMITS.invoices, workspaceLimit: LIMITS.workspaces, productLimit: LIMITS.products, approved: user.approved };
+  return { isAdmin: user.isAdmin, enabled: user.isAdmin || user.approved || Date.now() < ends, trialActive: !user.isAdmin && !user.approved && Date.now() < ends, trialStartedAt: user.trialStartedAt, trialEndsAt: ends, invoiceLimit: LIMITS.invoices, workspaceLimit: LIMITS.workspaces, productLimit: LIMITS.products, approved: user.isAdmin || user.approved };
 }
 async function newSession(db: D1Database, uid: string) {
   const token = `${crypto.randomUUID()}${crypto.randomUUID().replaceAll("-", "")}`;
@@ -48,14 +48,36 @@ function countUsage(data: any) {
   const workspaces = Array.isArray(data?.workspaces) ? data.workspaces : [];
   return { workspaces: workspaces.length, invoices: workspaces.reduce((n: number, w: any) => n + (Array.isArray(w.invoices) ? w.invoices.length : 0), 0), products: workspaces.reduce((n: number, w: any) => n + (Array.isArray(w.products) ? w.products.length : 0), 0) };
 }
+const pagesOrigin = 'https://saeedzareian73-ship-it.github.io';
+async function pagesFetch(request: Request, bindings: Env) {
+  const url = new URL(request.url);
+  if (url.pathname === '/api/pages-login' && request.method === 'GET')
+    return new Response("<!doctype html><html dir=\"rtl\" lang=\"fa\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>ورود به دفتر حساب</title><body style=\"text-align:center;font:18px Tahoma;padding:36px\"><h2>دفتر حساب</h2><p id=\"msg\">برای اتصال به دفتر حساب گیت‌هاب، حساب گوگل را انتخاب کنید.</p><div id=\"login\" style=\"display:flex;justify-content:center\"></div><script>\nfunction start(){\n  google.accounts.id.initialize({client_id:\"169283426569-h35ne9ki31a5qchpn8ivo1oqeqs3nbam.apps.googleusercontent.com\",callback:({credential})=>{\n    if(window.opener)window.opener.postMessage({kind:'dh-google',credential},'https://saeedzareian73-ship-it.github.io');\n    window.close();\n  }});\n  google.accounts.id.renderButton(document.getElementById('login'),{size:'large',theme:'outline'});\n}\n</script><script src=\"https://accounts.google.com/gsi/client\" onload=\"start()\" onerror=\"document.getElementById('msg').textContent='ارتباط با گوگل برقرار نشد.'\"></script></body></html>", {headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','X-Frame-Options':'DENY'}});
+  if (!url.pathname.startsWith('/api/') || request.headers.get('Origin') !== pagesOrigin)
+    return handle(request, bindings);
+  const cors = new Headers({'Access-Control-Allow-Origin':pagesOrigin,'Vary':'Origin','Access-Control-Allow-Headers':'Content-Type, Authorization','Access-Control-Allow-Methods':'GET, POST, PUT, OPTIONS','Access-Control-Expose-Headers':'X-DH-Session','Cache-Control':'no-store'});
+  if (request.method === 'OPTIONS') return new Response(null,{status:204,headers:cors});
+  const headers = new Headers(request.headers);
+  headers.delete('Cookie');
+  const bearer = headers.get('Authorization')?.match(/^Bearer ([a-f0-9-]{68})$/i);
+  if (bearer) headers.set('Cookie','dh_session='+bearer[1]);
+  const response = await handle(new Request(request,{headers}),bindings);
+  const result = new Response(response.body,response);
+  const session = result.headers.get('Set-Cookie')?.match(/^dh_session=([^;]+)/);
+  result.headers.delete('Set-Cookie');
+  if (session) result.headers.set('X-DH-Session',session[1]);
+  cors.forEach((v,k)=>result.headers.set(k,v));
+  return result;
+}
+
 async function handle(request: Request, bindings: Env) {
   const { DB } = bindings, url = new URL(request.url), path = url.pathname;
   if (!path.startsWith("/api/")) return bindings.ASSETS.fetch(request);
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { "access-control-allow-methods": "GET,POST,PUT,OPTIONS", "access-control-allow-headers": "content-type" } });
   try {
     if (path === "/api/session" && request.method === "POST") {
-      let user = await userFrom(request, DB), headers: HeadersInit = {};
-      if (!user) { const uid = await ensureGuest(DB), token = await newSession(DB, uid); user = await userFrom(new Request(request.url, { headers: { cookie: cookie(token, 30 * 86400) } }), DB); headers = { "set-cookie": cookie(token, 30 * 86400) }; }
+      let user = await userFrom(request, DB, bindings.ADMIN_EMAIL), headers: HeadersInit = {};
+      if (!user) { const uid = await ensureGuest(DB), token = await newSession(DB, uid); user = await userFrom(new Request(request.url, { headers: { cookie: cookie(token, 30 * 86400) } }), DB, bindings.ADMIN_EMAIL); headers = { "set-cookie": cookie(token, 30 * 86400) }; }
       return json({ user: { uid: user!.uid, email: user!.email, displayName: user!.displayName, isAnonymous: user!.isAnonymous }, entitlement: await entitlement(user!) }, 200, headers);
     }
     if (path === "/api/auth/logout" && request.method === "POST") {
@@ -67,7 +89,7 @@ async function handle(request: Request, bindings: Env) {
       const verified = await jwtVerify(credential, googleKeys, { issuer: ["https://accounts.google.com", "accounts.google.com"], audience: bindings.GOOGLE_CLIENT_ID });
       const claims = verified.payload, sub = String(claims.sub || ""), email = String(claims.email || "");
       if (!sub || claims.email_verified !== true || !email) return json({ message: "حساب گوگل باید ایمیل تأییدشده داشته باشد." }, 403);
-      const guest = await userFrom(request, DB), uid = `google:${sub}`, now = Date.now();
+      const previous = await userFrom(request, DB, bindings.ADMIN_EMAIL), guest = previous?.isAnonymous ? previous : null, uid = `google:${sub}`, now = Date.now();
       const existing = await DB.prepare("SELECT * FROM users WHERE uid=?").bind(uid).first<any>();
       const trialStartedAt = Math.min(Number(existing?.trial_started_at || now), Number(guest?.trialStartedAt || now));
       await DB.prepare(`INSERT INTO users(uid,email,display_name,is_anonymous,approved,trial_started_at,created_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(uid) DO UPDATE SET email=excluded.email,display_name=excluded.display_name,is_anonymous=0,trial_started_at=MIN(users.trial_started_at,excluded.trial_started_at)`)
@@ -79,10 +101,10 @@ async function handle(request: Request, bindings: Env) {
           DB.prepare("DELETE FROM sessions WHERE token_hash=?").bind(await digest(getCookie(request))),
         ]);
       }
-      const token = await newSession(DB, uid), account = await userFrom(new Request(request.url, { headers: { cookie: cookie(token, 30 * 86400) } }), DB);
+      const token = await newSession(DB, uid), account = await userFrom(new Request(request.url, { headers: { cookie: cookie(token, 30 * 86400) } }), DB, bindings.ADMIN_EMAIL);
       return json({ user: { uid, email, displayName: String(claims.name || ""), isAnonymous: false }, entitlement: await entitlement(account!), pendingTrialUid: guest && guest.uid !== uid ? guest.uid : "" }, 200, { "set-cookie": cookie(token, 30 * 86400) });
     }
-    const user = await userFrom(request, DB);
+    const user = await userFrom(request, DB, bindings.ADMIN_EMAIL);
     if (path === "/api/entitlement" && request.method === "GET") return user ? json(await entitlement(user)) : json({ enabled: false }, 401);
     if (!user) return json({ message: "نشست ورود منقضی شده است." }, 401);
     const allow = await entitlement(user); if (!allow.enabled && !path.startsWith("/api/access-request") && !path.startsWith("/api/admin/")) return json({ message: "دوره آزمایشی پایان یافته است؛ برای ادامه از مدیر مجوز بگیرید.", code: "access-denied" }, 403);
@@ -91,7 +113,7 @@ async function handle(request: Request, bindings: Env) {
       const payload = await body(request), data = payload.data as { workspaces?: unknown[] } | null;
       if (!data || !Array.isArray(data.workspaces)) return json({ message: "ساختار اطلاعات حسابداری معتبر نیست." }, 400);
       const usage = countUsage(data);
-      if (!user.approved && (usage.workspaces > LIMITS.workspaces || usage.invoices > LIMITS.invoices || usage.products > LIMITS.products)) return json({ message: "سقف استفادهٔ آزمایشی تکمیل شده؛ برای ادامه از مدیر مجوز بگیرید.", code: "trial-limit-reached", usage }, 403);
+      if (!user.isAdmin && !user.approved && (usage.workspaces > LIMITS.workspaces || usage.invoices > LIMITS.invoices || usage.products > LIMITS.products)) return json({ message: "سقف استفادهٔ آزمایشی تکمیل شده؛ برای ادامه از مدیر مجوز بگیرید.", code: "trial-limit-reached", usage }, 403);
       const text = JSON.stringify(data); if (text.length > 9000000) return json({ message: "حجم اطلاعات برای همگام‌سازی بیش از حد مجاز است." }, 413);
       const chunkSize = 400000, pieces = text.match(new RegExp(`.{1,${chunkSize}}`, "gs")) || [""], updated = Number(payload.updatedAt) || Date.now();
       const statements = [
@@ -108,12 +130,12 @@ async function handle(request: Request, bindings: Env) {
       return json({ status: "pending" });
     }
     if (path === "/api/admin/requests" && request.method === "GET") {
-      if (user.email.toLowerCase() !== bindings.ADMIN_EMAIL.toLowerCase()) return json({ message: "دسترسی مدیر لازم است." }, 403);
+      if (!user.isAdmin) return json({ message: "دسترسی مدیر لازم است." }, 403);
       const rows = await DB.prepare("SELECT uid,email,display_name,status,approved,created_at FROM access_requests ORDER BY created_at DESC LIMIT 200").all(); return json(rows.results);
     }
     const decision = path.match(/^\/api\/admin\/requests\/([^/]+)$/);
     if (decision && request.method === "POST") {
-      if (user.email.toLowerCase() !== bindings.ADMIN_EMAIL.toLowerCase()) return json({ message: "دسترسی مدیر لازم است." }, 403);
+      if (!user.isAdmin) return json({ message: "دسترسی مدیر لازم است." }, 403);
       const input = await body(request); if (typeof input.enabled !== "boolean") return json({ message: "وضعیت مجوز نامعتبر است." }, 400);
       const target = decodeURIComponent(decision[1]);
       await DB.batch([
@@ -128,6 +150,6 @@ async function handle(request: Request, bindings: Env) {
   }
 }
 
-export default { fetch(request: Request, bindings: Env) { return handle(request, bindings); } } satisfies ExportedHandler<Env>;
+export default { fetch(request: Request, bindings: Env) { return pagesFetch(request, bindings); } } satisfies ExportedHandler<Env>;
 
 
