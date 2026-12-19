@@ -1,6 +1,6 @@
 /* Service Worker دفتر حساب: دارایی‌های Cloudflare */
 const CACHE_PREFIX = 'daftar-hesab-';
-const CACHE_NAME = 'daftar-hesab-v11-pages';
+const CACHE_NAME = 'daftar-hesab-v12-pages';
 const CORE_FILES = [
   './', './index.html', './public/styles.css', './public/app.js', './public/cloudflare-config.js',
   './public/cloudflare-cloud.js', './manifest.webmanifest', './public/icon-192.png', './public/icon-512.png'
@@ -53,4 +53,3 @@ self.addEventListener('fetch', event => {
     return Response.error();
   }));
 });
-
