@@ -1,7 +1,8 @@
 /* Service Worker دفتر حساب: دارایی‌های Cloudflare */
 const CACHE_PREFIX = 'daftar-hesab-';
-const CACHE_NAME = 'daftar-hesab-v12-cloudflare';
+const CACHE_NAME = 'daftar-hesab-v13-cloudflare';
 const CORE_FILES = [
+  './persian.js','./assistant.js',
   './', './index.html', './styles.css', './app.js', './cloudflare-config.js',
   './cloudflare-cloud.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'
 ];

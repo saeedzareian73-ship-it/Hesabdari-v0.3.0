@@ -178,3 +178,26 @@ button[data-action="add-adjustment"]{background:#654a91;color:#fff}
  .list-row:has([data-action=add-stock]){padding:12px!important}
  .modal .modal-head{border-top:0;border-bottom:2px solid #89aca6}
 }
+
+[data-action=show-details]{cursor:pointer;outline-offset:3px}
+[data-action=show-details]:hover,[data-action=show-details]:focus-visible{outline:2px solid var(--green-2)}
+[data-action=show-details]::after{content:"جزئیات ‹";display:block;font-size:12px;color:var(--green);font-weight:bold}
+.detail-body article{padding:12px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.detail-body strong,.detail-body small{display:block}
+.initial-stock{margin-block:14px;padding:12px;background:var(--green-soft);border-radius:16px}
+.stock-error:not(:empty),.ai-error{background:#fff1ef;color:#a01925;padding:12px;border:1px solid #d22a3a;border-radius:10px;font-weight:bold}
+.stock-error:empty{display:none}
+@media print{[data-action=show-details]::after{display:none}}
+
+.ai-panel{line-height:1.9;overflow-wrap:anywhere;white-space:normal}
+.ai-panel nav{display:flex;flex-wrap:wrap;gap:4px;padding-block:8px;border-block-end:2px solid var(--line);margin-bottom:12px}
+.ai-panel button{margin:3px;padding:8px 11px;min-height:42px}
+.ai-panel label,.ai-panel article{display:block;padding:10px 0;border-block-end:1px solid var(--line)}
+.ai-panel article,.ai-panel [role=status]{white-space:pre-line}
+.ai-panel small{display:block;color:var(--muted)}
+.ai-panel input:not([type=checkbox]),.ai-panel textarea,.ai-panel select{display:block;width:100%;padding:10px;border:1px solid #87aba5;border-radius:10px;font:inherit;background:white}
+.ai-panel input[type=checkbox]{width:20px;height:20px;vertical-align:middle}
+.ai-thread{max-height:42dvh;overflow:auto;background:#f3f7f6;padding:10px;border-radius:14px}
+.ai-thread article{border-radius:14px 14px 0 14px;padding:12px;background:white;margin:6px 0 6px 12px}
+.ai-thread .mine{margin:6px 12px 6px 0;border-radius:14px 14px 14px 0;background:#d6f1e7}
+.ai-panel [role=status]:not(:empty){border-right:4px solid var(--green);padding:10px;margin-bottom:8px;background:#eff6f6}

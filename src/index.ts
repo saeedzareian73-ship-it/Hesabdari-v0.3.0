@@ -1,6 +1,10 @@
+import { assistant } from './assistant.ts';
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
 interface Env {
+  GEMINI_API_KEY?: string;
+  GEMINI_FREE_ONLY?: string;
+  GEMINI_REGIONS?: string;
   DB: D1Database;
   GOOGLE_CLIENT_ID: string;
   ADMIN_EMAIL: string;
@@ -108,6 +112,7 @@ async function handle(request: Request, bindings: Env) {
     if (path === "/api/entitlement" && request.method === "GET") return user ? json(await entitlement(user)) : json({ enabled: false }, 401);
     if (!user) return json({ message: "نشست ورود منقضی شده است." }, 401);
     const allow = await entitlement(user); if (!allow.enabled && !path.startsWith("/api/access-request") && !path.startsWith("/api/admin/")) return json({ message: "دوره آزمایشی پایان یافته است؛ برای ادامه از مدیر مجوز بگیرید.", code: "access-denied" }, 403);
+    if (path === '/api/assistant') return assistant(request,bindings,user,snapshot);
     if (path === "/api/snapshot" && request.method === "GET") return json(await snapshot(DB, user.uid));
     if (path === "/api/snapshot" && request.method === "PUT") {
       const payload = await body(request), data = payload.data as { workspaces?: unknown[] } | null;
@@ -116,13 +121,22 @@ async function handle(request: Request, bindings: Env) {
       if (!user.isAdmin && !user.approved && (usage.workspaces > LIMITS.workspaces || usage.invoices > LIMITS.invoices || usage.products > LIMITS.products)) return json({ message: "سقف استفادهٔ آزمایشی تکمیل شده؛ برای ادامه از مدیر مجوز بگیرید.", code: "trial-limit-reached", usage }, 403);
       const text = JSON.stringify(data); if (text.length > 9000000) return json({ message: "حجم اطلاعات برای همگام‌سازی بیش از حد مجاز است." }, 413);
       const chunkSize = 400000, pieces = text.match(new RegExp(`.{1,${chunkSize}}`, "gs")) || [""], updated = Number(payload.updatedAt) || Date.now();
+      const base = Number((data as any)._meta?.lastSyncedCloudUpdatedAt || 0);
       const statements = [
+        DB.prepare("INSERT OR REPLACE INTO assistant_write_guard(uid,valid) SELECT ?,NOT EXISTS(SELECT 1 FROM assistant_receipts WHERE uid=? AND revision>?)").bind(user.uid,user.uid,base),
+        DB.prepare("DELETE FROM assistant_write_guard WHERE uid=?").bind(user.uid),
         DB.prepare("INSERT INTO snapshots(uid,updated_at,encoding,part_count) VALUES(?,?,?,?) ON CONFLICT(uid) DO UPDATE SET updated_at=excluded.updated_at,encoding=excluded.encoding,part_count=excluded.part_count").bind(user.uid,updated,"json",pieces.length),
         DB.prepare("DELETE FROM snapshot_parts WHERE uid=?").bind(user.uid),
       ];
       for (let i=0;i<pieces.length;i++) statements.push(DB.prepare("INSERT INTO snapshot_parts(uid,part_index,content) VALUES(?,?,?)").bind(user.uid,i,pieces[i]));
       if (statements.length > 1000) return json({ message: "تعداد بخش‌های اطلاعات از حد مجاز بیشتر است." }, 413);
-      await DB.batch(statements); return json({ saved: true, updatedAt: updated });
+      try { await DB.batch(statements); }
+      catch (error) {
+        if (error instanceof Error && /CHECK constraint failed.*valid/i.test(error.message))
+          return json({message:"نسخهٔ ابری تغییر کرده است. قبل از ذخیره دوباره همگام کنید.",code:"stale-snapshot"},409);
+        throw error;
+      }
+      return json({ saved: true, updatedAt: updated });
     }
     if (path === "/api/access-request" && request.method === "POST") {
       if (user.isAnonymous) return json({ message: "برای دریافت مجوز، ابتدا به حساب Google وصل شوید." }, 403);
@@ -145,11 +159,9 @@ async function handle(request: Request, bindings: Env) {
     }
     return json({ message: "مسیر درخواست پیدا نشد." }, 404);
   } catch (error) {
-    console.error("API error", error);
-    return json({ message: error instanceof Error ? error.message : "خطای داخلی سرویس." }, 500);
+    console.error("API request failed");
+    return json({ message: "درخواست انجام نشد. دوباره تلاش کنید." }, 500);
   }
 }
 
 export default { fetch(request: Request, bindings: Env) { return pagesFetch(request, bindings); } } satisfies ExportedHandler<Env>;
-
-

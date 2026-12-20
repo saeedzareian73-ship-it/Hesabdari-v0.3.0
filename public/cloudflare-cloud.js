@@ -82,6 +82,5 @@
   function hasCachedTrialAccess(){return false;}
   function getPendingTrialUid(){try{return localStorage.getItem(PENDING)||'';}catch(_){return '';}}
   function clearPendingTrialUid(){try{localStorage.removeItem(PENDING);}catch(_){}}
-  window.DHCloud={localGuest:()=>pages&&user?.isAnonymous,isConfigured,initialize,signIn,signOut,currentUser,checkAccess,watchAccess,requestManagerAccess,listAccessRequests,setAccessApproval,loadSnapshot,saveSnapshot,getEntitlement,hasCachedTrialAccess,getPendingTrialUid,clearPendingTrialUid};
+  window.DHCloud={assistant:payload=>request("/assistant",{method:"POST",body:JSON.stringify(payload),signal:AbortSignal.timeout(25000)}),localGuest:()=>pages&&user?.isAnonymous,isConfigured,initialize,signIn,signOut,currentUser,checkAccess,watchAccess,requestManagerAccess,listAccessRequests,setAccessApproval,loadSnapshot,saveSnapshot,getEntitlement,hasCachedTrialAccess,getPendingTrialUid,clearPendingTrialUid};
 })();
-
