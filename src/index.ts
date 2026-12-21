@@ -1,3 +1,4 @@
+import { legacyEntry } from "./legacy.ts";
 import { assistant } from './assistant.ts';
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
@@ -8,7 +9,6 @@ interface Env {
   DB: D1Database;
   GOOGLE_CLIENT_ID: string;
   ADMIN_EMAIL: string;
-  ASSETS: Fetcher;
 }
 type Identity = { isAdmin: boolean; uid: string; email: string; displayName: string; isAnonymous: boolean; approved: boolean; trialStartedAt: number };
 const TRIAL_MS = 20 * 86400000;
@@ -76,7 +76,12 @@ async function pagesFetch(request: Request, bindings: Env) {
 
 async function handle(request: Request, bindings: Env) {
   const { DB } = bindings, url = new URL(request.url), path = url.pathname;
-  if (!path.startsWith("/api/")) return bindings.ASSETS.fetch(request);
+  if (!path.startsWith("/api/")) return legacyEntry(request, pagesOrigin);
+  if (path === "/api/legacy-owner" && request.method === "POST") {
+    const owner = await userFrom(request, DB, bindings.ADMIN_EMAIL);
+    if (!owner || !(await entitlement(owner)).enabled) return json({}, 403);
+    return json({ uid: owner.uid });
+  }
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { "access-control-allow-methods": "GET,POST,PUT,OPTIONS", "access-control-allow-headers": "content-type" } });
   try {
     if (path === "/api/session" && request.method === "POST") {

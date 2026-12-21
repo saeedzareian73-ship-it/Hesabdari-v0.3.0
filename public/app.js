@@ -510,6 +510,7 @@
   function renderDashboard(){
     const ws=activeWs();
     return `${pageHead('خانه',`خلاصه وضعیت ${escapeHtml(ws.name)}`,`<button class="btn small-btn" data-action="switch-workspace">تغییر کسب‌وکار</button>`)}
+      <button type="button" class="btn full home-assistant" data-action="assistant">دستیار دفتر حساب</button>
       ${renderAccountStatusCard()}
       <div class="home-tabs"><button class="${homeTab==='counterparties'?'active':''}" data-action="home-tab-counterparties">طرف حساب‌ها</button><button class="${homeTab==='transactions'?'active':''}" data-action="home-tab-transactions">تراکنش‌ها</button></div>
       ${homeTab==='transactions'?renderTransactionsTab():renderCounterpartiesTab()}

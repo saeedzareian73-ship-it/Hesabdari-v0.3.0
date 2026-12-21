@@ -1,5 +1,5 @@
 دفتر حساب
-نسخه: 1.1.0
+نسخه: 1.2.1
 نوع برنامه: وب‌اپلیکیشن پیش‌رونده (PWA)
 ذخیره‌سازی محلی: IndexedDB مرورگر
 همگام‌سازی و حساب کاربری: Google Identity Services و Cloudflare Workers + D1

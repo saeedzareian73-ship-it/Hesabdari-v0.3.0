@@ -8,9 +8,7 @@ export default defineConfig({
 		name: "daftar-hesab",
 		compatibilityDate: "2026-12-05",
 		entrypoint,
-		assets: { notFoundHandling: "single-page-application", runWorkerFirst: ["/api/*"] },
 		env: {
-			ASSETS: bindings.assets(),
 			DB: bindings.d1({ id: "53feb651-6652-482a-bf82-54a2d539bf42", name: "daftar-hesab-db" }),
 			GOOGLE_CLIENT_ID: bindings.text("169283426569-h35ne9ki31a5qchpn8ivo1oqeqs3nbam.apps.googleusercontent.com"),
 			ADMIN_EMAIL: bindings.text(process.env.ADMIN_EMAIL || ""),
