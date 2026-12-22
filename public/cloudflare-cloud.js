@@ -44,7 +44,7 @@
         window.addEventListener('message',receive);
         const timer=setInterval(()=>{if(popup.closed){done();reject(new Error('پنجره ورود بسته شد.'));}},1000);
       });
-      const logged=await request('/auth/google',{method:'POST',body:JSON.stringify({credential})});
+      const logged=await request('/auth/google',{method:'POST',body:JSON.stringify({credential,trialStartedAt:localTrialStart()})});
       if(!sessionStorage.getItem('dh.pagesSession'))throw new Error('نشست گوگل ایجاد نشد.');
       if(user?.isAnonymous&&user.uid.startsWith('guest:'))sessionStorage.setItem(PENDING+':'+logged.user.uid,user.uid);
       user=userFrom(logged.user);entitlement=logged.entitlement;localStorage.removeItem(LOGOUT);
@@ -68,9 +68,27 @@
       const script=document.createElement('script');script.src='https://accounts.google.com/gsi/client';script.async=true;script.onload=begin;script.onerror=()=>reject(new Error('ارتباط با ورود گوگل برقرار نشد.'));document.head.append(script);
     });
   }
-  async function signOut(){if(!pages||sessionStorage.getItem('dh.pagesSession'))await request('/auth/logout',{method:'POST',body:'{}'});if(pages)sessionStorage.removeItem('dh.pagesSession');user=null;entitlement=null;initialized=null;localStorage.setItem(LOGOUT,'1');}
-  async function checkAccess(){await initialize();if(!user)return false;if(pages&&user.isAnonymous)return entitlement.enabled=entitlement.trialActive=Date.now()<entitlement.trialEndsAt;const result=await request('/entitlement');entitlement=result;return !!result.enabled;}
-  function watchAccess(onChange,onError){let stopped=false;const tick=async()=>{if(stopped)return;try{const allowed=await checkAccess();onChange(allowed);}catch(error){onError?.(error);}if(!stopped)pollTimer=setTimeout(tick,20000);};tick();return()=>{stopped=true;clearTimeout(pollTimer);};}
+  const trial=()=>JSON.parse(localStorage.getItem('dh.pagesTrial')||'null')
+  const localTrialStart=()=>pages?trial()?.start:undefined
+  function clearSession(){
+    if(pages){sessionStorage.removeItem('dh.pagesSession');clearPendingTrialUid()}
+    user=null;entitlement=null;initialized=null;localStorage.setItem(LOGOUT,'1')
+  }
+  async function signOut(){
+    if(!pages||sessionStorage.getItem('dh.pagesSession')){
+      try{await request('/auth/logout',{method:'POST',body:'{}',signal:AbortSignal.timeout(6000)})}
+      catch(e){if(!pages)throw e}
+    }
+    clearSession()
+  }
+  async function newGuest(start){
+    localStorage.setItem('dh.pagesTrial',JSON.stringify({uid:'guest:'+crypto.randomUUID(),start,restricted:true}))
+    sessionStorage.removeItem('dh.pagesSession');localStorage.removeItem(LOGOUT)
+    user=null;initialized=null
+    return initialize()
+  }
+  async function checkAccess(){await initialize();if(!user)return false;if(pages&&user.isAnonymous)return entitlement.enabled=entitlement.trialActive=Date.now()<entitlement.trialEndsAt;const before=user,result=await request('/entitlement');if(user!==before)return false;entitlement=result;return !!result.enabled;}
+  function watchAccess(onChange,onError){let stopped=false;const tick=async()=>{if(stopped)return;try{const allowed=await checkAccess();if(!stopped)onChange(allowed);}catch(error){onError?.(error);}if(!stopped)pollTimer=setTimeout(tick,20000);};tick();return()=>{stopped=true;clearTimeout(pollTimer);};}
   async function requestManagerAccess(){await initialize();return request('/access-request',{method:'POST',body:'{}'});}
   async function listAccessRequests(){await initialize();return request('/admin/requests');}
   async function setAccessApproval(uid,enabled){await initialize();return request('/admin/requests/'+encodeURIComponent(uid),{method:'POST',body:JSON.stringify({enabled})});}
@@ -82,5 +100,5 @@
   function hasCachedTrialAccess(){return false;}
   function getPendingTrialUid(){try{return pages?sessionStorage.getItem(PENDING+':'+user?.uid)||'':localStorage.getItem(PENDING)||'';}catch(_){return '';}}
   function clearPendingTrialUid(){try{if(pages)sessionStorage.removeItem(PENDING+':'+user?.uid);else localStorage.removeItem(PENDING);}catch(_){}}
-  window.DHCloud={assistant:payload=>request("/assistant",{method:"POST",body:JSON.stringify(payload),signal:AbortSignal.timeout(25000)}),localGuest:()=>pages&&user?.isAnonymous,isConfigured,initialize,signIn,signOut,currentUser,checkAccess,watchAccess,requestManagerAccess,listAccessRequests,setAccessApproval,loadSnapshot,saveSnapshot,getEntitlement,hasCachedTrialAccess,getPendingTrialUid,clearPendingTrialUid};
+  window.DHCloud={clearSession,localTrialStart,newGuest:pages?newGuest:null,restrictedGuest:()=>pages&&user?.isAnonymous&&(user.uid!==trial()?.uid||trial()?.restricted===true||user.uid.startsWith("guest:restart:")),assistant:payload=>request("/assistant",{method:"POST",body:JSON.stringify(payload),signal:AbortSignal.timeout(25000)}),localGuest:()=>pages&&user?.isAnonymous,isConfigured,initialize,signIn,signOut,currentUser,checkAccess,watchAccess,requestManagerAccess,listAccessRequests,setAccessApproval,loadSnapshot,saveSnapshot,getEntitlement,hasCachedTrialAccess,getPendingTrialUid,clearPendingTrialUid};
 })();

@@ -8,7 +8,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./public/icon-192.png" type="image/png">
   <title>دفتر حساب</title>
-  <link rel="stylesheet" href="./public/styles.css?v=16">
+  <link rel="stylesheet" href="./public/styles.css?v=17">
 </head>
 <body>
   <section id="access-gate" class="access-gate" aria-live="polite">
@@ -30,19 +30,19 @@
       <button data-page="inventory" class="nav-item"><span>▤</span><small>انبار</small></button>
       <button data-page="invoices" class="nav-item"><span>▧</span><small>فاکتورها</small></button>
       <button data-page="reports" class="nav-item"><span>▥</span><small>گزارش‌ها</small></button>
-      <button class="nav-assistant" data-action="assistant">دستیار</button>
+      <button class="nav-assistant" disabled aria-disabled="true">دستیار</button>
       <button data-page="more" class="nav-item"><span>•••</span><small>بیشتر</small></button>
     </nav>
   </div>
 
   <div id="modal-root"></div>
   <div id="toast-root" aria-live="polite"></div>
-  <input id="restore-file" type="file" accept=".json,application/json" hidden>
-  <script src="./public/cloudflare-config.js?v=16"></script>
-  <script src="./public/cloudflare-cloud.js?v=16"></script>
-  <script src="./public/persian.js?v=16"></script>
-  <script src="./public/assistant.js?v=16"></script>
-  <script src="./public/app.js?v=16"></script>
+  <input id="restore-file" type="file" accept=".json,.txt,application/json,text/plain" hidden>
+  <script src="./public/cloudflare-config.js?v=17"></script>
+  <script src="./public/cloudflare-cloud.js?v=17"></script>
+  <script src="./public/persian.js?v=17"></script>
+  <script src="./public/assistant.js?v=17"></script>
+  <script src="./public/app.js?v=17"></script>
   <script>
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));

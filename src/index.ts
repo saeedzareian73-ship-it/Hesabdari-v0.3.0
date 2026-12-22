@@ -94,15 +94,15 @@ async function handle(request: Request, bindings: Env) {
       return json({ ok: true }, 200, { "set-cookie": cookie("", 0) });
     }
     if (path === "/api/auth/google" && request.method === "POST") {
-      const { credential } = await body(request); if (typeof credential !== "string") return json({ message: "ورود گوگل تأیید نشد." }, 400);
+      const { credential, trialStartedAt: localStart } = await body(request); if (typeof credential !== "string") return json({ message: "ورود گوگل تأیید نشد." }, 400);
       const verified = await jwtVerify(credential, googleKeys, { issuer: ["https://accounts.google.com", "accounts.google.com"], audience: bindings.GOOGLE_CLIENT_ID });
       const claims = verified.payload, sub = String(claims.sub || ""), email = String(claims.email || "");
       if (!sub || claims.email_verified !== true || !email) return json({ message: "حساب گوگل باید ایمیل تأییدشده داشته باشد." }, 403);
       const previous = await userFrom(request, DB, bindings.ADMIN_EMAIL), guest = previous?.isAnonymous ? previous : null, uid = `google:${sub}`, now = Date.now();
       const existing = await DB.prepare("SELECT * FROM users WHERE uid=?").bind(uid).first<any>();
-      const trialStartedAt = Math.min(Number(existing?.trial_started_at || now), Number(guest?.trialStartedAt || now));
+      const trialStartedAt = Math.min(Number(existing?.trial_started_at || now), Number(guest?.trialStartedAt || now), Number.isSafeInteger(localStart) && localStart > 0 ? localStart : now);
       await DB.prepare(`INSERT INTO users(uid,email,display_name,is_anonymous,approved,trial_started_at,created_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(uid) DO UPDATE SET email=excluded.email,display_name=excluded.display_name,is_anonymous=0,trial_started_at=MIN(users.trial_started_at,excluded.trial_started_at)`)
-        .bind(uid, email, String(claims.name || ""), 0, Number(existing?.approved || guest?.approved || 0), trialStartedAt, now).run();
+        .bind(uid, email, String(claims.name || ""), 0, Number(existing?.approved || 0), trialStartedAt, now).run();
       if (guest && guest.uid !== uid) {
         await DB.batch([
           DB.prepare("INSERT INTO snapshots(uid,updated_at,encoding,part_count) SELECT ?,updated_at,encoding,part_count FROM snapshots WHERE uid=? AND NOT EXISTS(SELECT 1 FROM snapshots WHERE uid=?)").bind(uid, guest.uid, uid),
@@ -160,7 +160,7 @@ async function handle(request: Request, bindings: Env) {
       const input = await body(request); if (typeof input.enabled !== "boolean") return json({ message: "وضعیت مجوز نامعتبر است." }, 400);
       const target = decodeURIComponent(decision[1]);
       await DB.batch([
-        DB.prepare("UPDATE users SET approved=? WHERE uid=?").bind(input.enabled?1:0,target),
+        DB.prepare("UPDATE users SET approved=?, trial_started_at=CASE WHEN ?=0 THEN MIN(trial_started_at,?) ELSE trial_started_at END WHERE uid=?").bind(input.enabled?1:0,input.enabled?1:0,Date.now()-TRIAL_MS,target),
         DB.prepare("UPDATE access_requests SET approved=?,status=?,updated_at=? WHERE uid=?").bind(input.enabled?1:0,input.enabled?"approved":"denied",Date.now(),target),
       ]); return json({ enabled: input.enabled });
     }

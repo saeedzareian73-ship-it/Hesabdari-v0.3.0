@@ -99,6 +99,16 @@ test('real Worker handler denies anonymous and expired users, protects AI change
  assert.equal((await execute({data:snap.data,updatedAt:snap.updatedAt+10},true,'snapshot')).status,200)
  assert.equal((await execute({data:snap.data,updatedAt:snap.updatedAt+20},true,'snapshot')).status,409)
  assert.equal((await read(DB,'u')).updatedAt,snap.updatedAt+10)
+ sql.exec("UPDATE users SET email='admin@example.test',trial_started_at="+Date.now()+" WHERE uid='u'")
+ for(const enabled of [false,true]){
+   const decision=await worker.fetch(new Request('https://worker.test/api/admin/requests/u',{
+     method:'POST',headers:{'content-type':'application/json',origin:'https://saeedzareian73-ship-it.github.io',authorization:'Bearer '+token},
+     body:JSON.stringify({enabled})
+   }),{DB,ADMIN_EMAIL:'admin@example.test'})
+   assert.equal(decision.status,200)
+   const state=await worker.fetch(new Request('https://worker.test/api/entitlement',{headers:{authorization:'Bearer '+token,origin:'https://saeedzareian73-ship-it.github.io'}}),{DB,ADMIN_EMAIL:''})
+   assert.equal((await state.json()).enabled,enabled)
+ }
 })
 
 test('stock, single-line sale, negative stock protection and isolated workspace',()=>{

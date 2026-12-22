@@ -28,6 +28,7 @@ try{
   if(req.method()==='OPTIONS')return r.fulfill({headers,status:204})
   if(path==='pages-login')return r.fulfill({contentType:'text/html',body:'<script>setTimeout(()=>{window.opener.postMessage({kind:"dh-google",credential:"fake"},"'+new URL(url).origin+'");window.close()},180)</script>'})
   if(path==='auth/google'||path==='session')return r.fulfill({headers:{...headers,'X-DH-Session':'fake-session'},json:{user,entitlement}})
+  if(path==='auth/logout')return r.fulfill({headers,json:{}})
   if(path==='entitlement')return r.fulfill({headers,json:entitlement})
   if(path==='snapshot'&&req.method()==='GET')return r.fulfill({headers,json:remote})
   if(path==='snapshot'&&req.method()==='PUT'){
@@ -70,6 +71,57 @@ try{
  assert.equal(remote.data.workspaces.length,1);assert.equal(remote.data.workspaces[0].customers[0].name,'تازه')
  await p.reload();await ready();await p.waitForTimeout(500)
  assert.equal(await p.innerText('.counterparty-main b'),'تازه')
+ // Exercise browser backup and logout using only synthetic account data.
+ assert.equal(await p.isDisabled('.nav-assistant'),true)
+ await more();await act('go-settings')
+ const profile=p.locator('[data-action=save-invoice-profile]')
+ assert.equal(await profile.isVisible(),false)
+ await p.fill('#invoice-store-name','نمونه');await profile.click()
+ await p.waitForSelector('[data-action=save-invoice-profile]:disabled')
+ await p.fill('#invoice-store-name','جدید');assert.equal(await profile.isEnabled(),true)
+ await more();await act('go-backup')
+ await p.evaluate(()=>{
+   Object.defineProperty(navigator,'canShare',{value:()=>true})
+   Object.defineProperty(navigator,'share',{value:async({files})=>window.shared=await files[0].text()})
+ })
+ await act('share-backup');await p.waitForFunction(()=>window.shared)
+ const file=JSON.parse(await p.evaluate(()=>window.shared))
+ assert.equal(file.data.workspaces[0].customers[0].name,'تازه')
+ const restore=payload=>p.setInputFiles('#restore-file',{name:'backup.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(payload))})
+ const invalid=structuredClone(file);delete invalid.data.workspaces[0].customers
+ await restore(invalid);await p.waitForSelector('text=فایل پشتیبان ناقص یا نامعتبر است.')
+ // Previous version 3 exports lack the optional corruption checksum.
+ delete file.checksum
+ let prompts=0,approve=false
+ p.on('dialog',async d=>{prompts++;if(approve)await d.accept();else await d.dismiss()})
+ file.data.workspaces[0].customers[0].name='بازیابی'
+ await restore(file);await p.waitForTimeout(300);assert.equal(prompts,1)
+ await act('cloud-signout');assert.equal(prompts,2)
+ await more();await p.click('[data-page=dashboard]');assert.equal(await p.innerText('.counterparty-main b'),'تازه')
+ await more();await act('go-backup');approve=true
+ await restore(file);await ready();assert.equal(await p.innerText('.counterparty-main b'),'بازیابی')
+ await p.waitForFunction(()=>document.querySelector('.counterparty-main b')?.textContent==='بازیابی')
+ await p.waitForTimeout(2400)
+ assert.equal(remote.data.workspaces[0].customers[0].name,'بازیابی')
+ const leave=async()=>{
+   await more()
+   const download=p.waitForEvent('download')
+   await act('cloud-signout')
+   assert.match((await download).suggestedFilename(),/backup.*json/)
+ }
+ await leave();await p.waitForFunction(()=>window.DHCloud.restrictedGuest())
+ await p.reload();await ready()
+ assert.equal(await p.locator('.counterparty-row').count(),0)
+ await more();await act('go-backup')
+ assert.equal(await p.locator('[data-action=restore]').count(),0)
+ await restore(file);assert.equal(prompts,4)
+ entitlement.trialStartedAt=Date.now()-22*86400000
+ await act('gate-login-google');await ready();await p.waitForSelector('.counterparty-main b')
+ assert.equal(await p.innerText('.counterparty-main b'),'بازیابی')
+ await leave();await p.waitForSelector('[data-action=gate-guest]:visible')
+ await act('gate-guest');await ready();await more();await act('go-backup')
+ assert.equal(await p.locator('[data-action=restore]').count(),0)
+ console.log('PASS profile, share, invalid file, cancel, restore, cloud sync, logout backup, guest isolation, reconnect and expiry')
  assert.deepEqual(errors,[])
  console.log('PASS guest, cloud, stale PUT, retry, cached account, guest replaces cloud without merging, reload')
 } catch(err){console.error((await p.innerText('body')).slice(-480));throw err}finally{await browser.close()}

@@ -37,7 +37,7 @@ try{
  assert.equal(await p.inputValue('#openingBalance'),'۱٬۲۳۴٬۵۶۷')
  await fill('openingBalance','100000');await submit()
  await nav('inventory');await act('add-product');await fill('name','دفتر')
- await fill('costPriceLarge','20000');await fill('priceLarge','35000');await submit()
+ await p.check('[name=withPrice]');await fill('costPriceLarge','20000');await fill('priceLarge','35000');await submit()
  await more('purchases');await act('add-purchase')
  const pick=async()=>{await select('#invoice-customer',2);await select('.line-product',2)}
  await pick();assert.equal(await p.inputValue('.line-price'),'20٬000')
@@ -85,6 +85,12 @@ try{
  assert.match(details,/◆/);assert.doesNotMatch(details,/ابتدا تسویه|پایان/)
  await close();await more('purchases');await click('[data-action=view-invoice][data-id]:visible')
  await close();await nav('inventory');await act('view-invoice');await close()
+ await more('backup')
+ const download=p.waitForEvent('download')
+ await act('backup')
+ await p.setInputFiles('#restore-file',await (await download).path())
+ await p.waitForSelector('.period-card')
+ await nav('inventory');assert.match(await p.innerText('.stock-count'),/۴/)
  assert.deepEqual(errors,[])
  console.log('PASS purchases, ledger, sales, invoice summary, reminders, both checks, mute after reload, manual settlement')
 } catch(e){console.error((await text()).slice(-720));throw e} finally{await browser.close()}

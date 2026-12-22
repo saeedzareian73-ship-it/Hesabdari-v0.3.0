@@ -30,7 +30,7 @@ await page.route('**/*',async r=>{
  return r.abort()
 })
 const click=s=>page.click(s),ai=k=>click('[data-ai="'+k+'"]'),send=async text=>{await page.fill('#message',text);await ai('send');await page.waitForTimeout(140)}
-const open=async()=>{await page.waitForSelector('.account-status-card');await page.waitForTimeout(330);await click('.nav-assistant');await page.waitForSelector('.ai-panel')}
+const open=async()=>{await page.waitForSelector('.account-status-card');await page.waitForTimeout(330);await click('[data-page=more]');await click('[data-action=go-settings]');await click('#main [data-action=assistant]');await page.waitForSelector('.ai-panel')}
 const last=()=>page.locator('.ai-thread article').last().innerText()
 try{
  await page.goto('http://localhost/');await open()
@@ -71,12 +71,12 @@ try{
  await page.waitForTimeout(100);assert.match(await page.innerText('#rules'),/علی احمدی/)
  user='other';await page.reload();await open();await ai('memory');assert.equal(await page.locator('#rules article').count(),0)
  await click('.close-btn')
- await page.selectOption('#account-range','week')
+ await click('[data-page=dashboard]');await page.selectOption('#account-range','week')
  await click('.account-status-value');await page.waitForSelector('.detail-body');await click('.close-btn')
  await click('[data-page=reports]')
  for(let i=0;i<4;i++){await page.locator('.stats-grid .stat').nth(i).click();await page.waitForSelector('.detail-body');await click('.close-btn')}
  await click('[data-page=inventory]');await click('[data-action=add-product]')
- await page.fill('#product-form [name=name]','چای');await page.fill('#priceLarge','100');await click('[data-action=add-unit-row]')
+ await page.fill('#product-form [name=name]','چای');await page.check('[name=withPrice]');await page.fill('#priceLarge','100');await page.check('[name=withUnits]')
  await page.fill('[data-unit-name]','جعبه');await page.fill('[data-unit-factor]','6');await page.selectOption('[name=initialUnit]','جعبه')
  await page.fill('[name=initialQty]','۳');await click('#product-form button[type=submit]')
  await page.waitForSelector('#product-form',{state:'detached'})
