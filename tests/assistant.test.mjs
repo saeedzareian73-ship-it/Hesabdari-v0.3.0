@@ -110,6 +110,9 @@ test('stock, single-line sale, negative stock protection and isolated workspace'
  assert.deepEqual(data.workspaces[1],pair.workspaces[1])
  assert.throws(()=>simulate(data,'workspace',[sell],'another'))
  assert.equal(data.workspaces[0].invoices.length,1)
+  const bought=structuredClone(data)
+  bought.workspaces[0].invoices.push({...bought.workspaces[0].invoices[0],id:'purchase',kind:'purchase'})
+  assert.equal(simulate(bought,'workspace',[sell],'after-purchase').data.workspaces[0].invoices.length,3)
 })
 test('unallocated transactions may be corrected or deleted, linked ones are protected',()=>{
  const pay={...base,kind:'receive',amount:25000}

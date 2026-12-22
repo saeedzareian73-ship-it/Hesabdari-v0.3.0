@@ -107,7 +107,7 @@ async function open(api,start){
      for(const x of w[table]){
        if(c&&x.customerId!==c.id||x.date<range.start||x.date>range.end)continue
        const name=w.customers.find(p=>p.id===x.customerId)?.name||x.title
-       result.push({id:x.id,table,name,date:x.date,time:x.time||'',value:x.total??x.amount,text:fa(x.date)+' · '+(x.kind==='payout'?'پرداخت':title)+' '+name+' '+money(x.total??x.amount)})
+       result.push({id:x.id,table:x.kind==='purchase'?'expenses':table,name,date:x.date,time:x.time||'',value:x.total??x.amount,text:fa(x.date)+' · '+(x.kind==='purchase'?'خرید':x.kind==='due'?(x.type==='credit'?'بدهی':'طلب'):x.kind==='payout'?'پرداخت':title)+' '+name+' '+money(x.total??x.amount)})
      }
    }
    return result.sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time))
@@ -130,7 +130,7 @@ async function open(api,start){
      return fmt(result)
    }
    if(kind==='compare'){
-     const total=q=>ws().expenses.filter(x=>x.date>=q.start&&x.date<=q.end).reduce((a,x)=>a+x.amount,0)
+     const total=q=>[...ws().expenses,...ws().invoices.filter(i=>i.kind==='purchase').map(i=>({...i,amount:i.total}))].filter(x=>x.date>=q.start&&x.date<=q.end).reduce((a,x)=>a+x.amount,0)
      const now=total(dates('این ماه')),last=total(dates('ماه قبل'))
      return 'هزینه این ماه '+money(now)+'، ماه قبل '+money(last)+'، '+(now===last?'برابر':money(Math.abs(now-last))+(now>last?' بیشتر':' کمتر'))
    }

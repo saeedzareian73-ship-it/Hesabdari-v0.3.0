@@ -25,9 +25,9 @@
   const shiftIsoDate = (iso,days) => { const d=new Date(`${iso||today()}T12:00:00`); d.setDate(d.getDate()+days); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
   function dateWindow(period,start='',end=''){ const to=end||today(); if(period==='custom')return {start:start||to,end:to}; if(period==='all')return {start:'0000-01-01',end:'9999-12-31'}; const days=({day:0,week:6,month:29,twoMonths:59,sixMonths:179,year:364})[period]??29; return {start:shiftIsoDate(to,-days),end:to}; }
   function sortSelectHtml(idValue,options,value){ return `<select id="${idValue}" class="sort-select">${options.map(o=>`<option value="${o.value}" ${o.value===value?'selected':''}>${o.label}</option>`).join('')}</select>`; }
-  function dateRangeFields(prefix,start='',end=''){ return `<div class="date-range-fields"><div class="date-input-wrap"><input id="${prefix}-start" type="text" readonly data-jalali-date value="${escapeHtml(jalaliInput(start))}" placeholder="از تاریخ"><button type="button" class="date-picker-btn" data-action="open-calendar" data-date-id="${prefix}-start">▦</button></div><div class="date-input-wrap"><input id="${prefix}-end" type="text" readonly data-jalali-date value="${escapeHtml(jalaliInput(end))}" placeholder="تا تاریخ"><button type="button" class="date-picker-btn" data-action="open-calendar" data-date-id="${prefix}-end">▦</button></div></div>`; }
+  function dateRangeFields(prefix,start='',end=''){ return `<div class="date-range-fields"><div><label for="${prefix}-start">تاریخ شروع</label><div class="date-input-wrap"><input id="${prefix}-start" type="text" readonly data-jalali-date value="${escapeHtml(jalaliInput(start))}" placeholder="از تاریخ"><button type="button" class="date-picker-btn" data-action="open-calendar" data-date-id="${prefix}-start">▦</button></div></div><div><label for="${prefix}-end">تاریخ پایان</label><div class="date-input-wrap"><input id="${prefix}-end" type="text" readonly data-jalali-date value="${escapeHtml(jalaliInput(end))}" placeholder="تا تاریخ"><button type="button" class="date-picker-btn" data-action="open-calendar" data-date-id="${prefix}-end">▦</button></div></div></div>`; }
   function checkAmountNote(records,amountKey='amount'){ const check=sum(records.filter(x=>x.method==='چک').map(x=>x[amountKey])); return `چک: ${money(check)}`; }
-  function rangeFilterOptions(includeAll=true){ return `${includeAll?'<option value="all">کل زمان</option>':''}<option value="day">یک روز اخیر</option><option value="week">یک هفته اخیر</option><option value="month">یک ماه اخیر</option><option value="twoMonths">دو ماه اخیر</option><option value="sixMonths">۶ ماه اخیر</option><option value="year">یک سال اخیر</option><option value="custom">بازه دلخواه</option>`; }
+  function rangeFilterOptions(includeAll=true){ return `${includeAll?'<option value="all">کل زمان</option>':''}<option value="day">یک روز اخیر</option><option value="week">یک هفته اخیر</option><option value="month">یک ماه اخیر</option><option value="twoMonths">دو ماه اخیر</option><option value="sixMonths">۶ ماه اخیر</option><option value="year">یک سال اخیر</option><option value="custom">انتخاب بازه زمانی دلخواه</option>`; }
   const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
   const fmt = value => new Intl.NumberFormat('fa-IR', {maximumFractionDigits: 6}).format(Number(value || 0));
   const money = (value, ws=activeWs()) => `${fmt(value)} ${escapeHtml(ws?.currency || 'تومان')}`;
@@ -77,7 +77,7 @@
   let db, data, page='dashboard', selectedCustomerId=null, currentSearch='', reportStart='', reportEnd='', modalMode=null;
   let paymentAllocationSequence=[];
   let pendingInvoiceModal=null;
-  let homeTab='counterparties', accountRange='all', accountStart='', accountEnd='', counterpartyFilters=['owed','owe','settled'], accountCounterpartySort='newest', transactionKinds=['cash','checkReceived','checkIssued'], transactionSort='newest', transactionPeriod='month', transactionStart='', transactionEnd='', invoiceStart='', invoiceEnd='', invoiceSort='newest', expenseSort='newest', inventoryPeriod='all', inventoryStart='', inventoryEnd='', productSort='name';
+  let homeTab='counterparties', accountRange='all', accountStart='', accountEnd='', counterpartyFilters=['owed','owe','settled'], accountCounterpartySort='newest', transactionKinds=['purchase','cash','checkReceived','checkIssued'], transactionSort='newest', transactionPeriod='month', transactionStart='', transactionEnd='', invoiceStart='', invoiceEnd='', invoiceSort='newest', expenseSort='newest', inventoryPeriod='all', inventoryStart='', inventoryEnd='', productSort='name';
   let pageStack=[], calendarState=null, cloudStatus='not-configured', cloudUser=null, cloudSyncReady=false, cloudSyncBusy=false, cloudSyncTimer=null, suppressCloudSync=false;
   let accessGranted=false, accessUid=null, activeDatabaseUid=null, offlineSession=false, authReady=false, manualLoginInProgress=false, accessWatchUnsubscribe=null, authTransitionPromise=null, authTransitionUid=null, reconnectPromise=null, syncEpoch=0;
   let lastSeenLogoutSignal='', logoutChannel=null, entitlementTimer=null;
@@ -369,7 +369,7 @@
     for(const m of ws.stockMovements||[]) if(m.productId===productId) total+=(m.type==='in'?1:-1)*Number(m.baseQty||0);
     for(const inv of ws.invoices||[]){
       if(!inv.stockApplied||inv.id===excludeInvoiceId)continue;
-      for(const item of inv.items||[]) if(!item.service&&item.productId===productId) total-=Number(item.baseQty??(Number(item.qty||0)*Number(item.unitFactor||1)));
+      for(const item of inv.items||[]) if(!item.service&&item.productId===productId) total+=(purchase(inv)?1:-1)*Number(item.baseQty??(Number(item.qty||0)*Number(item.unitFactor||1)));
     }
     return total;
   }
@@ -382,19 +382,251 @@
     if(remaining>0.000001)parts.push(`${fmt(remaining)} ${escapeHtml(product.baseUnit||product.unit||'عدد')}`);
     return parts.join(' و ')||`۰ ${escapeHtml(product.baseUnit||product.unit||'عدد')}`;
   }
+  function purchase(i){return i?.kind==='purchase'}
+  function invoiceTitle(i){return purchase(i)?'فاکتور خرید':'فاکتور فروش'}
+  function invoiceEffect(i){return (purchase(i)?-1:1)*num(i.total)}
+  function invoicePrice(p){return num(modalMode?.purchase?p.costPrice:p.price)}
+  function purchaseExpenses(ws){
+    return ws.invoices.filter(purchase).map(i=>({...i,amount:i.total,title:invoiceTitle(i)+' '+i.number+' از '+(customerById(i.customerId)?.name||''),category:'خرید کالا',method:'خرید',note:i.notes}))
+  }
+  function safeRemoval(removed,next){
+    const ws=activeWs()
+    if(!next&&removed.some(i=>i&&linkedPaid(i.id)>0)){toast('ابتدا پرداخت مرتبط را بررسی و حذف کنید.');return false}
+    if(ws.allowNegativeStock)return true
+    const changes=new Map()
+    for(const i of [...removed,next]){
+      if(!i?.stockApplied)continue
+      for(const x of i.items)if(!x.service){
+        const delta=(i===next?1:-1)*(purchase(i)?1:-1)*num(x.baseQty??x.qty*(x.unitFactor||1))
+        changes.set(x.productId,(changes.get(x.productId)||0)+delta)
+      }
+    }
+    for(const [pid,d] of changes)if(d<0&&productStock(ws,pid)+d< -1e-8){
+      toast('این تغییر باعث کسری موجودی '+productById(pid)?.name+' می‌شود.');return false
+    }
+    return true
+  }
+  function namedBalance(v,c){return v?money(Math.abs(v))+(v>0?' طلب ما از ':' بدهی ما به ')+c.name:'تسویه با '+c.name}
+  function effectText(t,c){
+    const v=money(Math.abs(t.amount))
+    if(t.type==='payment')return 'از '+c.name+' '+v+' وجه دریافت شد'
+    if(t.kind==='payout')return 'به '+c.name+' '+v+' پرداخت شد'
+    if(t.type==='invoice')return namedBalance(t.amount,c)+' بابت '+t.title
+    if(t.type==='opening')return namedBalance(t.amount,c)
+    return v+(t.amount>0?' افزایش طلب یا کاهش بدهی ما در حساب با ':' کاهش طلب یا افزایش بدهی ما در حساب با ')+c.name
+  }
+  function invoiceSummary(i){
+    const result=[],c=customerById(i.customerId)
+    if(c&&!purchase(i)){
+      const row=ledger(c).find(t=>t.type==='invoice'&&t.id===i.id)
+      const describe=v=>v?money(Math.abs(v))+(v>0?' بدهکار هستید.':' طلبکار هستید.'):'حساب شما تسویه است.'
+      if(row)result.push('مانده حساب شما بلافاصله قبل از این فاکتور در تاریخ '+dateFa(i.date)+' — '+describe(row.balance-row.amount),'مانده حساب شما بلافاصله پس از ثبت این فاکتور — '+describe(row.balance))
+    }
+    if(i.settleDate)result.push('موعد تسویه '+dateFa(i.settleDate)+' ساعت '+i.settleTime)
+    return result
+  }
+  function groupMoney(input){
+    const raw=input.value,plain=raw.replace(/[٬,]/g,'')
+    if(!/^[۰-۹٠-٩0-9]*([٫.][۰-۹٠-٩0-9]*)?$/.test(plain))return
+    const grouped=plain.replace(/^[۰-۹٠-٩0-9]+/,v=>v.replace(/.(?=(?:.{3})+$)/g,'$&٬'))
+    if(grouped===raw)return
+    const caret=raw.slice(0,input.selectionStart).replace(/[٬,]/g,'').length
+    input.value=grouped
+    if(document.activeElement===input){
+      let n=0,pos=0
+      while(n<caret&&pos<grouped.length)if(grouped[pos++]!=='٬')n++
+      input.setSelectionRange(pos,pos)
+    }
+  }
+  function linkedPaid(key,skip){
+    const w=activeWs()
+    return sum([...w.adjustments,...w.payments].filter(x=>x.settlementId===key&&x.id!==skip).map(x=>x.amount))
+  }
+  function deadlineFields(x,optional){
+    return `<div class="deadline card">${optional?`<label><input type="checkbox" name="withDeadline" ${x.settleDate?'checked':''}> تعیین موعد تسویه</label>`:''}
+      <div class="form-grid deadline-dates" ${optional&&!x.settleDate?'hidden':''}>
+      ${field('settleDate','تاریخ موعد تسویه',x.settleDate||x.date||today(),'date')}
+      ${field('settleTime','ساعت موعد تسویه',x.settleTime||'09:00','time')}
+      <label class="span-2"><input type="checkbox" name="muted" ${x.muted?'checked':''}> این مورد را یادآوری نکن</label></div></div>`
+  }
+  function setDeadline(obj,v,old){
+    if(!v.withDeadline)return true
+    const day=parseDateOrNotify(v.settleDate)
+    if(!day||!v.settleTime){toast('تاریخ و ساعت موعد تسویه را مشخص کنید.');return false}
+    if(day<obj.date){toast('موعد تسویه نمی‌تواند پیش از تاریخ ثبت باشد.');return false}
+    Object.assign(obj,{settleDate:day,settleTime:v.settleTime,muted:!!v.muted})
+    return true
+  }
+  function dueRows(){
+    const w=activeWs(),rows=[]
+    function push(source,payable,kind,title,amount){
+      const check=kind==='check',day=check?source.dueDate||source.date:source.settleDate
+      if(!day)return
+      const time=(check?source.dueTime:source.settleTime)||'09:00'
+      const name=title+' · '+(customerById(source.customerId)?.name||source.title||'')
+      rows.push({source,side:payable?'payables':'receivables',name,kind,amount,day,time,when:day+'T'+time,done:check?!!source.cleared:amount<=1e-8})
+    }
+    for(const i of w.invoices)if(i.settleDate)push(i,purchase(i),'invoice',invoiceTitle(i)+' '+i.number,invoiceRemaining(i))
+    for(const a of w.adjustments)if(a.kind==='due')push(a,a.type==='credit','due',a.reason,Math.max(0,a.amount-linkedPaid(a.id)))
+    for(const x of [...w.payments,...w.expenses,...w.adjustments])if(x.method==='چک'){
+      const pay=!w.payments.includes(x)
+      push(x,pay,'check',(pay?'چک صادرشده':'چک دریافتی')+(x.reference?' '+x.reference:''),x.amount)
+    }
+    return rows.sort((a,b)=>a.when.localeCompare(b.when))
+  }
+  function dueDescription(x){
+    return `<b>${escapeHtml(x.name)}</b><div class="row-sub">${dateFa(x.day)} · ساعت <bdi>${escapeHtml(x.time)}</bdi></div><strong class="${x.side==='payables'?'red':'green'}">${x.done?'تسویه شده':money(x.amount)}</strong>`
+  }
+  function renderDues(){
+    const pay=page==='payables',rows=dueRows().filter(x=>x.side===page)
+    const label=pay?'بدهی':'طلب'
+    return `${pageHead(pay?'لیست بدهی‌ها':'لیست طلب‌ها','فاکتورهای موعددار، چک‌ها و موارد دستی',button('ثبت '+label+' جدید','add-due',pay?'danger':''))}
+    <div class="card"><label><input type="checkbox" id="system-alerts" ${systemEnabled()?'checked':''}> اعلان سیستمی روی این دستگاه</label>
+    <p class="small">با باز شدن برنامه و هنگام کار، موعدها بررسی می‌شوند. اعلان به مجوز مرورگر نیاز دارد. مبلغ چک قبلاً در حساب ثبت شده است.</p></div>
+    ${rows.map(x=>{
+      const key=escapeHtml(x.source.id)
+      const btn=(action,title)=>`<button class="text-link" data-action="${action}" data-id="${key}">${title}</button>`
+      return `<article class="card due-row">${dueDescription(x)}
+        ${!x.done?muteBox(x):''}
+        <div class="actions">${x.kind==='check'?btn('check-clear',x.done?'لغو تسویه':'چک تسویه شد')+btn('open-check','ویرایش چک'):
+        (x.kind==='invoice'?btn('view-invoice','نمایش فاکتور'):btn('edit-adjustment','ویرایش')+btn('delete-adjustment','حذف'))+
+        (!x.done?btn('settle-due',pay?'ثبت پرداخت':'ثبت دریافت'):'')}</div></article>`
+    }).join('')||emptyBox('✓','موردی ثبت نشده است')}`
+  }
+  function muteBox(x){return `<label class="mute-box"><input type="checkbox" data-mute="${escapeHtml(x.source.id)}" ${x.source.muted?'checked':''}> این مورد را یادآوری نکن</label>`}
+  function openDue(x={}){
+    const pay=x.id?x.type==='credit':page==='payables'
+    modalMode={kind:'due',id:x.id,pay}
+    modal((x.id?'ویرایش ':'ثبت ')+(pay?'بدهی':'طلب'),`<form id="due-form"><div class="form-grid">
+    ${selectField('customerId','طرف حساب',[{value:'',label:'انتخاب طرف حساب'},...activeWs().customers.map(c=>({value:c.id,label:c.name}))],x.customerId||'',true)}
+    ${field('date','تاریخ ثبت',x.date||today(),'date') }${field('time','ساعت ثبت',x.time||currentTime(),'time',{required:true})}
+    ${field('amount','مبلغ',x.amount||'','number',{min:0.000001,required:true})}
+    ${field('reason','شرح',x.reason||(pay?'بدهی':'طلب'),'text',{required:true})}</div>
+    ${deadlineFields(x,false)}<p class="notice">این ثبت ماندهٔ حساب را تغییر می‌دهد. برای فاکتور یا چک ثبت‌شده، مورد تکراری نسازید.</p>
+    <div class="modal-actions"><button class="btn" type="submit">ذخیره</button></div></form>`)
+  }
+  function saveDue(v,ws){
+    const date=parseDateOrNotify(v.date),amount=num(v.amount)
+    if(!date||!customerById(v.customerId)||!v.reason.trim()||amount<=0)return toast('طرف حساب، تاریخ، مبلغ و شرح را کامل کنید.')
+    const old=ws.adjustments.find(a=>a.id===modalMode.id)
+    if(old&&linkedPaid(old.id)&&(amount<linkedPaid(old.id)||old.customerId!==v.customerId))return toast('ابتدا تسویه مرتبط را بررسی کنید.')
+    const obj={id:old?.id||id(),kind:'due',type:modalMode.pay?'credit':'debit',customerId:v.customerId,reason:v.reason.trim(),date,time:v.time,amount}
+    if(!setDeadline(obj,{...v,withDeadline:true},old))return
+    if(old)Object.assign(old,obj);else ws.adjustments.push(obj)
+    closeModal();saveAndRender()
+  }
+  function alertKey(){return 'dh.notifications.'+accessUid+'.'+activeWs().id}
+  function systemEnabled(){return globalThis.Notification?.permission==='granted'&&safeLocalGet(alertKey())!=='off'}
+  const announced=new Set(),notified=new Set()
+  let dueTimer
+  function scheduleDues(){
+    clearTimeout(dueTimer)
+    dueTimer=setTimeout(checkDues,350)
+  }
+  function checkDues(){
+    if(!accessGranted||!data||!sessionAllowedForCurrentTab())return
+    const scope=alertKey(),now=Date.now(),rows=dueRows().filter(x=>!x.done&&!x.source.muted)
+    const overdue=rows.filter(x=>Date.parse(x.when)<=now)
+    const due=overdue.filter(x=>!announced.has(scope+x.source.id+x.when))
+    const pending=overdue.filter(x=>!notified.has(scope+x.source.id+x.when))
+    clearTimeout(dueTimer)
+    const later=rows.map(x=>Date.parse(x.when)-now).filter(ms=>ms>0)
+    dueTimer=setTimeout(checkDues,Math.min(60000,...later)+100)
+    if(pending.length&&systemEnabled()&&navigator.serviceWorker){
+      for(const x of pending)notified.add(scope+x.source.id+x.when)
+      navigator.serviceWorker.ready.then(reg=>{
+        if(!accessGranted||!sessionAllowedForCurrentTab()||scope!==alertKey()||!systemEnabled())return
+        return reg.showNotification('دفتر حساب',{body:'موعد تسویه '+fmt(pending.length)+' مورد فرا رسیده است.',tag:'dh-due',icon:'./public/icon-192.png'})
+      }).catch(()=>toast('اعلان سیستم ارسال نشد. مجوز اعلان را بررسی کنید.'))
+    }
+    if(!due.length)return
+    if($('#modal-root').childElementCount){
+      clearTimeout(dueTimer);dueTimer=setTimeout(checkDues,2500);return
+    }
+    for(const x of due)announced.add(scope+x.source.id+x.when)
+    modal('موعد تسویه فرا رسیده است',due.map(x=>`<article class="card"><small>${x.side==='payables'?'بدهی ما':'طلب ما'}</small><br>${dueDescription(x)}${muteBox(x)}</article>`).join('')+'<button class="btn full" data-action="close-modal">بستن</button>')
+  }
+  document.addEventListener('visibilitychange',()=>{
+    if(!document.hidden){announced.clear();scheduleDues()}
+  })
+  document.addEventListener('change',async e=>{
+    const t=e.target
+    if(!accessGranted||!sessionAllowedForCurrentTab())return
+    if(t.id==='system-alerts'){
+      const key=alertKey()
+      if(t.checked&&globalThis.Notification?.permission!=='granted'){
+        try{await globalThis.Notification?.requestPermission()}catch{}
+        if(globalThis.Notification?.permission!=='granted'){t.checked=false;toast('مجوز اعلان مرورگر فعال نیست. یادآوری داخل برنامه برقرار است.')}
+      }
+      safeLocalSet(key,t.checked?'on':'off')
+      scheduleDues()
+    }
+    if(t.dataset.mute){
+      const x=dueRows().find(x=>x.source.id===t.dataset.mute)
+      if(!x)return
+      x.source.muted=t.checked
+      if(!t.checked)announced.delete(alertKey()+x.source.id+x.when)
+      saveAndRender()
+    }
+  })
+  function checkFields(x){
+    return `<div class="field check-due-field" ${x.method==='چک'?'':'hidden'}>
+      ${field('dueDate','تاریخ سررسید چک',x.dueDate||x.date||today(),'date')}
+      ${field('dueTime','ساعت یادآوری چک',x.dueTime||'09:00','time')}</div>`
+  }
+  function addCheckInfo(obj,v,old){
+    if(obj.method!=='چک')return true
+    const day=parseDateOrNotify(v.dueDate)
+    if(!day||!v.dueTime){toast('تاریخ و ساعت چک را مشخص کنید.');return false}
+    obj.dueDate=day;obj.dueTime=v.dueTime
+    if(old?.method==='چک'&&old.dueDate===day&&(old.dueTime||'09:00')===v.dueTime){
+      obj.muted=old.muted;obj.cleared=old.cleared
+    }
+    return true
+  }
+  function startSettlement(source,paid){
+    if(!source)return
+    const remaining=source.items?invoiceRemaining(source):source.amount-linkedPaid(source.id)
+    if(remaining<=0)return
+    if(paid)openAdjustmentForm(source.customerId,null,true)
+    else openPaymentForm(null,source.customerId)
+    const f=$('#modal-root form')
+    f.elements.amount.value=remaining
+    if(!paid&&source.items){
+      const box=$$('[data-invoice-allocation]',f).find(b=>b.value===source.id)
+      if(box){box.checked=true;recalcPaymentAllocationUI()}
+    }else{
+      modalMode.settlementId=source.id
+      if(paid)f.elements.reason.value='تسویه '+(source.items?invoiceTitle(source)+' '+source.number:source.reason)
+      else $('#payment-invoice-area').closest('.field').hidden=true
+    }
+    refreshHints()
+  }
+  function attachSettlement(obj,old){
+    obj.createdAt=old?.createdAt||new Date().toISOString()
+    const key=old?.settlementId||modalMode.settlementId
+    if(!key)return true
+    const target=invoiceById(key)||activeWs().adjustments.find(a=>a.id===key)
+    if(!target||target.customerId!==obj.customerId||obj.amount+linkedPaid(key,obj.id)>(target.total??target.amount)+1e-8||obj.allocations?.length){
+      toast('طرف حساب، مبلغ باقی‌مانده و ارتباط با سند تسویه را بررسی کنید.');return false
+    }
+    obj.settlementId=key
+    return true
+  }
+
   function invoiceById(invoiceId){return activeWs().invoices.find(i=>i.id===invoiceId);}
   function balanceAt(c,end=today(),exclusive=false,skip=''){
     const w=activeWs(),included=d=>exclusive?d<end:d<=end;
     const opening=included((c.openingDate||c.createdAt||'').slice(0,10))?(c.openingType==='credit'?-1:1)*num(c.openingBalance):0;
     const total=(rows,value)=>sum(rows.filter(x=>x.customerId===c.id&&included(x.date)).map(value));
-    return opening+total(w.invoices,x=>num(x.total))-total(w.payments,x=>num(x.amount))
+    return opening+total(w.invoices,invoiceEffect)-total(w.payments,x=>num(x.amount))
       +total(w.adjustments,x=>x.id===skip?0:(x.type==='credit'?-1:1)*num(x.amount));
   }
   function customerBalance(c){return balanceAt(c)}
   function balanceLabel(v){return v===0?'تسویه':money(Math.abs(v))+(v>0?' طلب ما':' بدهی ما')}
 
   function invoiceAllocated(invoiceId){
-    return sum(activeWs().payments.flatMap(p=>(p.allocations||[]).filter(a=>a.invoiceId===invoiceId).map(a=>a.amount)));
+    return linkedPaid(invoiceId)+sum(activeWs().payments.flatMap(p=>(p.allocations||[]).filter(a=>a.invoiceId===invoiceId).map(a=>a.amount)));
   }
   function invoiceRemaining(invoice){return Math.max(0,Number(invoice.total||0)-invoiceAllocated(invoice.id));}
   function invoiceStatus(invoice){const paid=invoiceAllocated(invoice.id);if(paid<=0)return 'پرداخت نشده';if(paid+0.001>=invoice.total)return 'تسویه شده';return 'بخشی پرداخت شده';}
@@ -413,7 +645,7 @@
     return 'role="button" tabindex="0" data-action="show-details" data-id="'+key+'" title="مشاهدهٔ جزئیات"';
   }
   function records(rows){
-    return rows.map(x=>[x.date,[x.number?'فاکتور '+x.number:x.title||x.name||x.reason||x.method,x.subtitle||customerById(x.customerId)?.name,x.category,x.reference,x.note||x.notes,x.dueDate?'سررسید '+dateFa(x.dueDate):''].filter(Boolean).join(' · '),money(x.total??x.amount),x.items?.map(i=>i.name+'، '+fmt(i.qty)+' '+i.unit+' × '+money(i.price)).join(' | ')]);
+    return rows.map(x=>[x.date,[x.number?invoiceTitle(x)+' '+x.number:x.title||x.name||x.reason||x.method,x.subtitle||customerById(x.customerId)?.name,x.category,x.reference,x.note||x.notes,x.dueDate?'سررسید '+dateFa(x.dueDate):''].filter(Boolean).join(' · '),money(x.total??x.amount),x.items?.map(i=>i.name+' · '+fmt(i.qty)+' '+i.unit+' × '+money(i.price)).join('   ◆   ')]);
   }
   function showDetails(key){
     const entry=drillRows[key];if(!entry)return;
@@ -429,8 +661,8 @@
     const rows=ws.customers.map(c=>{
       const start=all?0:balanceAt(c,w.start,true),end=balanceAt(c,w.end);
       const dif=end-start;
-      const events=[...ws.invoices.filter(x=>x.customerId===c.id).map(x=>[x.date,'فروش',x.total]),...ws.payments.filter(x=>x.customerId===c.id).map(x=>[x.date,'دریافت',x.amount]),...ws.adjustments.filter(x=>x.customerId===c.id).map(x=>[x.date,x.kind==='payout'?'پرداخت':x.type==='credit'?'اصلاح به نفع طرف حساب':'اصلاح به نفع ما',x.amount]),[(c.openingDate||c.createdAt||'').slice(0,10),'مانده اول دوره',c.openingBalance]].filter(([d,,v])=>num(v)&&d>=w.start&&d<=w.end);
-      return {start,end,dif,events,detail:['',c.name,all?balanceLabel(end):'تغییر خالص '+money(dif),'ابتدا '+balanceLabel(start)+' • پایان '+balanceLabel(end)+' • '+events.map(([d,t,v])=>dateFa(d)+' '+t+' '+money(v)).join('، ')]}
+      const events=[...ws.invoices.filter(x=>x.customerId===c.id).map(x=>[x.date,invoiceTitle(x),x.total]),...ws.payments.filter(x=>x.customerId===c.id).map(x=>[x.date,'دریافت',x.amount]),...ws.adjustments.filter(x=>x.customerId===c.id).map(x=>[x.date,x.kind==='due'?(x.type==='credit'?'بدهی':'طلب'):x.kind==='payout'?'پرداخت':x.type==='credit'?'اصلاح به نفع طرف حساب':'اصلاح به نفع ما',x.amount]),[(c.openingDate||c.createdAt||'').slice(0,10),'مانده حساب با '+c.name+' از ابتدا '+(c.openingType==='credit'?'(بدهی ما)':'(طلب ما)'),c.openingBalance]].filter(([d,,v])=>num(v)&&d>=w.start&&d<=w.end);
+      return {start,end,dif,events,detail:['',c.name,namedBalance(dif,c),events.sort((a,b)=>a[0].localeCompare(b[0])).map(([d,t,v])=>dateFa(d)+' · '+t+' · '+money(v)).join('    ◆    ◆    ')]}
     });
     const receivable=sum(rows.map(x=>Math.max(0,x.dif))),payable=sum(rows.map(x=>Math.max(0,-x.dif)));
     return {receivable,payable,net:receivable-payable,rows};
@@ -439,15 +671,15 @@
   function renderAccountStatusCard(){
     const {receivable,payable,net,rows}=accountStatusBreakdown(),w=accountPeriodWindow(),all=accountRange==='all';
     const before=sum(rows.map(x=>x.start)),after=sum(rows.map(x=>x.end)),events=rows.flatMap(x=>x.events);
-    const heading=all?'مانده حساب‌ها تا امروز':'تغییر حساب‌ها در بازه انتخابی';
-    const label=all?(net>0?'خالص طلب ما':net<0?'خالص بدهی ما':'خالص صفر'):net>0?'تغییر به نفع ما':net<0?'تغییر به نفع طرف حساب‌ها':'بدون تغییر خالص';
+    const heading=all?'مانده حساب‌ها تا امروز':'نتیجه حساب‌ها در بازه زمانی انتخابی';
+    const label=all?(net>0?'خالص طلب ما':net<0?'خالص بدهی ما':'خالص صفر'):net>0?'خالص طلب ما (در بازه زمانی انتخابی)':net<0?'خالص بدهی ما (در بازه زمانی انتخابی)':'بدون تغییر خالص';
     const explain=v=>v>0?money(v)+' طلب داشتیم':v<0?money(-v)+' بدهکار بودیم':'طلب و بدهی ما برابر بود';
-    const note=all?'همهٔ ثبت‌ها تا امروز، از جمله ماندهٔ اول دوره، محاسبه شده‌اند.':(events.length?'در این مدت '+fmt(events.length)+' ثبت انجام شد. ':'در این مدت هیچ گردشی ثبت نشده است. ')+
+    const note=all?'همهٔ ثبت‌ها تا امروز، از جمله ماندهٔ حساب‌ها از ابتدا، محاسبه شده‌اند.':(events.length?'در این مدت '+fmt(events.length)+' ثبت انجام شد. ':'در این مدت هیچ گردشی ثبت نشده است. ')+
       'پیش از شروع بازه، در مجموع '+explain(before)+' و در پایان بازه '+explain(after)+'‌. اعداد بالا فقط تغییر هر حساب در همین مدت را نشان می‌دهند. مثلاً دریافت پول بابت طلب قبلی، طلب ما را کم می‌کند و لزوماً بدهی تازه نیست.';
     const details=(title,filter)=>drill(title,rows.filter(filter).map(x=>x.detail));
     return `<div class="card account-status-card"><div class="account-status-head"><div><b>${heading}</b><div class="row-sub">${all?escapeHtml(activeWs().name):dateFa(w.start)+' تا '+dateFa(w.end)}</div></div><div class="account-status-value" ${details(heading,x=>x.events.length||x.dif)}><b>${money(Math.abs(net))}</b><span>${label}</span></div></div>
-    <div class="account-status-breakdown"><div class="green" ${details('به نفع ما',x=>x.dif>0)}><span>${all?'جمع طلب ما از طرف حساب‌ها':'افزایش طلب یا کاهش بدهی ما'}</span><b>${money(receivable)}</b></div><div class="red" ${details('به نفع طرف حساب‌ها',x=>x.dif<0)}><span>${all?'جمع بدهی ما به طرف حساب‌ها':'کاهش طلب یا افزایش بدهی ما'}</span><b>${money(payable)}</b></div></div>
-    <p class="small">${note} چک از تاریخ دریافت محاسبه می‌شود. برای دیدن جزئیات، مبلغ را لمس کنید.</p><div class="filter-line"><label>بازه گردش حساب</label>${sortSelectHtml('account-range',[{value:'day',label:'یک روز اخیر'},{value:'week',label:'یک هفته اخیر'},{value:'month',label:'یک ماه اخیر'},{value:'all',label:'کل زمان'},{value:'custom',label:'بازه دلخواه'}],accountRange)}</div>${accountRange==='custom'?`${dateRangeFields('account',accountStart||today(),accountEnd||today())}<button class="btn secondary full" data-action="apply-account-range">اعمال بازه گردش حساب</button>`:''}</div>`;
+    <div class="account-status-breakdown"><div class="green" ${details('به نفع ما',x=>x.dif>0)}><span>${all?'جمع طلب ما از طرف حساب‌ها':'جمع تغییرات افزایندهٔ طلب یا کاهندهٔ بدهی'}</span><b>${money(receivable)}</b></div><div class="red" ${details('به نفع طرف حساب‌ها',x=>x.dif<0)}><span>${all?'جمع بدهی ما به طرف حساب‌ها':'جمع تغییرات کاهندهٔ طلب یا افزایندهٔ بدهی'}</span><b>${money(payable)}</b></div></div>
+    <p class="small">${note} چک از تاریخ دریافت محاسبه می‌شود. برای دیدن جزئیات، مبلغ را لمس کنید.</p></div>`;
   }
   function renderCounterpartiesTab(){
     const ws=activeWs(),q=currentSearch.trim().toLowerCase();
@@ -486,31 +718,32 @@
         items.push({id:e.id,date:e.date,time:e.time||'',amount:Number(e.amount||0),title:e.title,subtitle:e.category||'هزینه کسب‌وکار',method:e.method||'نامشخص',dueDate:e.dueDate||'',kind:key,recordType:'expense'});
       });
     }
-    if(transactionKinds.includes('cash'))for(const x of ws.adjustments.filter(x=>x.kind==='payout'&&x.date>=w.start&&x.date<=w.end)){
+    if(transactionKinds.includes('purchase'))for(const e of purchaseExpenses(ws))if(e.date>=w.start&&e.date<=w.end&&e.title.toLowerCase().includes(q))items.push({...e,subtitle:e.category,kind:'purchase',recordType:'purchase'});
+    for(const x of ws.adjustments.filter(x=>x.kind==='payout'&&transactionKinds.includes(x.method==='چک'?'checkIssued':'cash')&&x.date>=w.start&&x.date<=w.end)){
       const name=customerById(x.customerId)?.name||'';
-      if((name+' '+x.note+' '+x.reason).toLowerCase().includes(q))items.push({...x,title:'پرداخت به طرف حساب',subtitle:name,kind:'cash',recordType:'payout'});
+      if((name+' '+x.note+' '+x.reason).toLowerCase().includes(q))items.push({...x,title:'پرداخت به طرف حساب',subtitle:name,kind:x.method==='چک'?'checkIssued':'cash',recordType:'payout'});
     }
     items.sort((a,b)=>transactionSort==='oldest'?(a.date.localeCompare(b.date)||a.time.localeCompare(b.time)):transactionSort==='high'?(b.amount-a.amount):transactionSort==='low'?(a.amount-b.amount):(b.date.localeCompare(a.date)||b.time.localeCompare(a.time)));
     return items;
   }
   function renderTransactionsTab(){
-    const ws=activeWs(),items=getTransactionsForHome(),payments=items.filter(x=>x.recordType==='payment'),expenses=items.filter(x=>x.recordType==='expense');
+    const ws=activeWs(),items=getTransactionsForHome(),payments=items.filter(x=>x.recordType==='payment'),expenses=items.filter(x=>['expense','purchase'].includes(x.recordType));
     const received=sum(payments.map(x=>x.amount)),receivedCheck=sum(payments.filter(x=>x.method==='چک').map(x=>x.amount));
     const spent=sum(expenses.map(x=>x.amount)),issuedCheck=sum(expenses.filter(x=>x.method==='چک').map(x=>x.amount));
     const periodOptions=[{value:'month',label:'ماه اخیر'},{value:'twoMonths',label:'دو ماه اخیر'},{value:'sixMonths',label:'۶ ماه اخیر'},{value:'year',label:'سال اخیر'},{value:'all',label:'کل زمان'},{value:'custom',label:'انتخاب بازه زمانی'}];
-    return `<div class="card"><div class="page-head compact-head"><div><h2>تراکنش‌ها</h2><p>تمام دریافتی‌ها و هزینه‌ها</p></div><div class="actions"><button class="btn small-btn" data-action="add-payment">＋ ثبت دریافت وجه</button><button class="btn secondary small-btn" data-action="add-expense">− ثبت هزینه</button></div></div>
-      <div class="filter-block"><b>نمایش بر اساس</b><div class="check-filter-grid"><label><input type="checkbox" data-transaction-kind="cash" ${transactionKinds.includes('cash')?'checked':''}> غیرچکی (نقدی/بانکی)</label><label><input type="checkbox" data-transaction-kind="checkReceived" ${transactionKinds.includes('checkReceived')?'checked':''}> چک دریافتی</label><label><input type="checkbox" data-transaction-kind="checkIssued" ${transactionKinds.includes('checkIssued')?'checked':''}> چک صادرشده</label></div></div>
+    return `<div class="card"><div class="page-head compact-head"><div><h2>تراکنش‌ها</h2><p>تمام دریافتی‌ها و هزینه‌ها</p></div><div class="actions"><button class="btn small-btn" data-action="add-payment">＋ ثبت دریافت وجه</button><button class="btn secondary small-btn" data-action="add-expense">− ثبت هزینه</button><button class="btn danger small-btn" data-action="add-purchase">ثبت فاکتور خرید کالا</button></div></div>
+      <div class="filter-block"><b>نمایش بر اساس</b><div class="check-filter-grid"><label><input type="checkbox" data-transaction-kind="purchase" ${transactionKinds.includes('purchase')?'checked':''}> خرید کالا</label><label><input type="checkbox" data-transaction-kind="cash" ${transactionKinds.includes('cash')?'checked':''}> غیرچکی (نقدی/بانکی)</label><label><input type="checkbox" data-transaction-kind="checkReceived" ${transactionKinds.includes('checkReceived')?'checked':''}> چک دریافتی</label><label><input type="checkbox" data-transaction-kind="checkIssued" ${transactionKinds.includes('checkIssued')?'checked':''}> چک صادرشده</label></div></div>
       <div class="filter-line"><label>مرتب‌سازی بر اساس</label>${sortSelectHtml('transaction-sort',[{value:'newest',label:'جدیدترین'},{value:'oldest',label:'قدیمی‌ترین'},{value:'high',label:'بیشترین مبلغ'},{value:'low',label:'کمترین مبلغ'}],transactionSort)}</div>
       <div class="filter-line"><label>بازه زمانی</label>${sortSelectHtml('transaction-period',periodOptions,transactionPeriod)}</div>
       ${transactionPeriod==='custom'?`${dateRangeFields('transaction',transactionStart||today(),transactionEnd||today())}<button class="btn secondary full" data-action="apply-transaction-range">اعمال بازه زمانی</button>`:''}
       <div class="stats-grid transaction-stats">${detailStat(records(payments),'مجموع دریافتی',money(received,ws),`(${money(receivedCheck,ws)} بابت چک دریافتی)`,'green')}${detailStat(records(expenses),'مجموع هزینه',money(spent,ws),`(${money(issuedCheck,ws)} بابت چک صادرشده)`,'red')}${detailStat(records(items.filter(x=>x.recordType==='payout')),'پرداخت به طرف حساب‌ها',money(sum(items.filter(x=>x.recordType==='payout').map(x=>x.amount)),ws),'جدا از هزینه‌ها','red')}</div>
       <div class="search"><input data-search placeholder="جست‌وجوی شرح یا طرف حساب..." value="${escapeHtml(currentSearch)}"></div><div class="list-count">${fmt(items.length)} تراکنش</div>
-      ${items.length?`<div class="list">${items.map(t=>`<div class="transaction-row"><div class="transaction-main"><b>${escapeHtml(t.title)}</b><small>${escapeHtml(t.subtitle)} · ${dateFa(t.date)}${t.time?' · '+escapeHtml(t.time):''}</small><small>${t.kind==='checkReceived'?'چک دریافتی':t.kind==='checkIssued'?'چک صادرشده':'وجه غیرچکی'}${t.dueDate?' · تاریخ سررسید چک: '+dateFa(t.dueDate):''}</small></div><div class="transaction-end"><b class="amount ${t.recordType==='payment'?'green':'red'}">${t.recordType==='payment'?'+':'−'} ${money(t.amount,ws)}</b><small>${escapeHtml(t.method)}</small><div class="actions"><button class="text-link" data-action="${t.recordType==='payment'?'edit-payment':t.recordType==='payout'?'edit-adjustment':'edit-expense'}" data-id="${t.id}">ویرایش</button><button class="text-link danger-link" data-action="${t.recordType==='payment'?'delete-payment':t.recordType==='payout'?'delete-adjustment':'delete-expense'}" data-id="${t.id}">حذف</button></div></div></div>`).join('')}</div>`:emptyBox('⇄','تراکنشی در این فیلتر نیست','موارد نمایش یا بازه زمانی را تغییر دهید.')}</div>`;
+      ${items.length?`<div class="list">${items.map(t=>`<div class="transaction-row"><div class="transaction-main"><b>${escapeHtml(t.title)}</b><small>${escapeHtml(t.subtitle)} · ${dateFa(t.date)}${t.time?' · '+escapeHtml(t.time):''}</small><small>${t.kind==='purchase'?'فاکتور خرید':t.kind==='checkReceived'?'چک دریافتی':t.kind==='checkIssued'?'چک صادرشده':'وجه غیرچکی'}${t.dueDate?' · تاریخ سررسید چک: '+dateFa(t.dueDate):''}</small></div><div class="transaction-end"><b class="amount ${t.recordType==='payment'?'green':'red'}">${t.recordType==='payment'?'+':'−'} ${money(t.amount,ws)}</b><small>${escapeHtml(t.method)}</small><div class="actions"><button class="text-link" data-action="${t.recordType==='payment'?'edit-payment':t.recordType==='payout'?'edit-adjustment':t.kind==='purchase'?'view-invoice':'edit-expense'}" data-id="${t.id}">${t.kind==='purchase'?'نمایش':'ویرایش'}</button><button class="text-link danger-link" data-action="${t.recordType==='payment'?'delete-payment':t.recordType==='payout'?'delete-adjustment':t.kind==='purchase'?'delete-invoice':'delete-expense'}" data-id="${t.id}">حذف</button></div></div></div>`).join('')}</div>`:emptyBox('⇄','تراکنشی در این فیلتر نیست','موارد نمایش یا بازه زمانی را تغییر دهید.')}</div>`;
   }
   function renderDashboard(){
     const ws=activeWs();
-    return `${pageHead('خانه',`خلاصه وضعیت ${escapeHtml(ws.name)}`,`<button class="btn small-btn" data-action="switch-workspace">تغییر کسب‌وکار</button>`)}
-      <button type="button" class="btn full home-assistant" data-action="assistant">دستیار دفتر حساب</button>
+    return `<div class="workspace-head"><h1>${escapeHtml(ws.name)}</h1><button class="btn small-btn" data-action="switch-workspace">تغییر کسب‌وکار</button></div>
+      <div class="card period-card"><div class="filter-line"><label>بازه زمانی انتخابی</label>${sortSelectHtml('account-range',[{value:'day',label:'یک روز اخیر'},{value:'week',label:'یک هفته اخیر'},{value:'month',label:'یک ماه اخیر'},{value:'all',label:'کل زمان'},{value:'custom',label:'انتخاب بازه زمانی دلخواه'}],accountRange)}</div>${accountRange==='custom'?`${dateRangeFields('account',accountStart||today(),accountEnd||today())}<button class="btn secondary full" data-action="apply-account-range">اعمال بازه زمانی انتخابی</button>`:''}</div>
       ${renderAccountStatusCard()}
       <div class="home-tabs"><button class="${homeTab==='counterparties'?'active':''}" data-action="home-tab-counterparties">طرف حساب‌ها</button><button class="${homeTab==='transactions'?'active':''}" data-action="home-tab-transactions">تراکنش‌ها</button></div>
       ${homeTab==='transactions'?renderTransactionsTab():renderCounterpartiesTab()}
@@ -520,30 +753,39 @@
   function renderCustomers(){ homeTab='counterparties'; return renderDashboard(); }
 
   function customerTransactionActions(t,c){
-    if(t.type==='invoice')return `<button class="text-link" data-action="edit-invoice" data-id="${t.id}">ویرایش</button><button class="text-link danger-link" data-action="delete-invoice" data-id="${t.id}">حذف</button>`;
+    if(t.type==='invoice')return `<button class="text-link" data-action="view-invoice" data-id="${t.id}">مشاهده</button><button class="text-link" data-action="edit-invoice" data-id="${t.id}">ویرایش</button><button class="text-link danger-link" data-action="delete-invoice" data-id="${t.id}">حذف</button>`;
     if(t.type==='payment')return `<button class="text-link" data-action="edit-payment" data-id="${t.id}">ویرایش</button><button class="text-link danger-link" data-action="delete-payment" data-id="${t.id}">حذف</button>`;
     if(t.type==='adjustment')return `<button class="text-link" data-action="edit-adjustment" data-id="${t.id}">ویرایش</button><button class="text-link danger-link" data-action="delete-adjustment" data-id="${t.id}">حذف</button>`;
-    if(t.type==='opening')return `<button class="text-link" data-action="edit-customer" data-id="${c.id}">ویرایش ماندهٔ اول دوره</button>`;
+    if(t.type==='opening')return `<button class="text-link" data-action="edit-customer" data-id="${c.id}">ویرایش مانده حساب با ${escapeHtml(c.name)} از ابتدا</button>`;
     return '';
+  }
+  function ledger(c){const ws=activeWs(),tx=[];
+    tx.push({date:c.openingDate||c.createdAt||today(),time:c.openingTime||'',type:'opening',title:'مانده حساب با '+c.name+' از ابتدا',amount:(c.openingType==='credit'?-1:1)*Number(c.openingBalance||0)});
+    ws.invoices.filter(i=>i.customerId===c.id).forEach(i=>tx.push({date:i.date,time:i.time||'',type:'invoice',createdAt:i.createdAt,title:`${invoiceTitle(i)} ${i.number}`,amount:invoiceEffect(i),id:i.id}));
+    ws.payments.filter(p=>p.customerId===c.id).forEach(p=>tx.push({date:p.date,time:p.time||'',createdAt:p.createdAt,type:'payment',title:p.method==='چک'?`دریافت چک${p.dueDate?' · سررسید '+dateFa(p.dueDate):''}`:'دریافت وجه',amount:-p.amount,id:p.id}));
+    ws.adjustments.filter(a=>a.customerId===c.id).forEach(a=>tx.push({date:a.date,time:a.time||'',createdAt:a.createdAt,kind:a.kind,type:'adjustment',title:(a.kind==='payout'?'پرداخت به طرف حساب · '+a.method:a.kind==='due'?(a.type==='credit'?'بدهی':'طلب'):'اصلاح مانده')+' · '+a.reason,amount:(a.type==='credit'?-1:1)*a.amount,id:a.id}));
+    tx.sort((a,b)=>a.date.localeCompare(b.date)||(a.time||'').localeCompare(b.time||'')||String(a.createdAt||'').localeCompare(b.createdAt||'')); let running=0; tx.forEach(t=>{running+=t.amount;t.balance=running;});
+    return tx;
   }
   function renderCustomerDetail(){
     const ws=activeWs(), c=customerById(selectedCustomerId); if(!c){page='dashboard';homeTab='counterparties';return renderDashboard();}
     const bal=customerBalance(c);
-    const customerSales=sum(ws.invoices.filter(i=>i.customerId===c.id).map(i=>i.total));
+    const customerSales=sum(ws.invoices.filter(i=>!purchase(i)&&i.customerId===c.id).map(i=>i.total));
     const customerPayments=ws.payments.filter(p=>p.customerId===c.id);const customerReceipts=sum(customerPayments.map(p=>p.amount));const customerCheckReceipts=sum(customerPayments.filter(p=>p.method==='چک').map(p=>p.amount));
-    const tx=[];
-    tx.push({date:c.openingDate||c.createdAt||today(),time:c.openingTime||'',type:'opening',title:'مانده اول دوره',amount:(c.openingType==='credit'?-1:1)*Number(c.openingBalance||0)});
-    ws.invoices.filter(i=>i.customerId===c.id).forEach(i=>tx.push({date:i.date,time:i.time||'',type:'invoice',title:`فاکتور ${i.number}`,amount:i.total,id:i.id}));
-    ws.payments.filter(p=>p.customerId===c.id).forEach(p=>tx.push({date:p.date,time:p.time||'',type:'payment',title:p.method==='چک'?`دریافت چک${p.dueDate?' · سررسید '+dateFa(p.dueDate):''}`:'دریافت وجه',amount:-p.amount,id:p.id}));
-    ws.adjustments.filter(a=>a.customerId===c.id).forEach(a=>tx.push({date:a.date,time:a.time||'',type:'adjustment',title:(a.kind==='payout'?'پرداخت به طرف حساب · '+a.method:'اصلاح مانده')+' · '+a.reason,amount:(a.type==='credit'?-1:1)*a.amount,id:a.id}));
-    tx.sort((a,b)=>a.date.localeCompare(b.date)||(a.time||'').localeCompare(b.time||'')); let running=0; tx.forEach(t=>{running+=t.amount;t.balance=running;});
-    return `${pageHead('پرونده طرف حساب',`گردش حساب ${escapeHtml(c.name)}`,`<button class="btn small-btn secondary" data-action="edit-customer" data-id="${c.id}">ویرایش</button>`)}
+    const name=escapeHtml(c.name),buys=ws.invoices.filter(i=>purchase(i)&&i.customerId===c.id),payouts=ws.adjustments.filter(x=>x.customerId===c.id&&x.kind==='payout');
+    const tx=ledger(c);
+
+
+
+
+
+    return `${pageHead('پرونده '+name,`گردش حساب ${escapeHtml(c.name)}`,`<button class="btn small-btn secondary" data-action="edit-customer" data-id="${c.id}">ویرایش</button>`)}
       <div class="card"><div class="row-title">${escapeHtml(c.name)} ${badge(c.kind==='store'?'فروشگاه':'شخص')}</div><div class="row-sub">${escapeHtml(c.phone||'بدون شماره تماس')}${c.address?' · '+escapeHtml(c.address):''}</div>
-      <div class="stats-grid" style="margin-top:12px">${detailStat(records(ws.invoices.filter(x=>x.customerId===c.id)),'مجموع فروش',money(customerSales,ws))}${detailStat(records(ws.payments.filter(x=>x.customerId===c.id)),'مجموع دریافتی',money(customerReceipts,ws),`(${money(customerCheckReceipts,ws)} بابت چک دریافتی)`,'green')}</div>
-      <div class="balance-box"><span class="small muted">مانده فعلی حساب</span><strong class="${bal>0?'green':bal<0?'red':''}">${money(Math.abs(bal),ws)}</strong></div><div class="row-sub">${bal>0?'طلبکار هستم':bal<0?'بدهکار هستم':'حساب تسویه است'}</div>
-      <div class="actions" style="margin-top:12px"><button class="btn small-btn" data-action="add-payment" data-customer="${c.id}">＋ دریافت وجه</button><button class="btn small-btn secondary" data-action="add-invoice" data-customer="${c.id}">＋ فاکتور فروش</button><button class="btn small-btn outline" data-action="add-adjustment" data-customer="${c.id}">اصلاح مانده بدون جابه‌جایی پول</button><button class="btn small-btn outline" data-action="add-adjustment-payment" data-customer="${c.id}">ثبت پرداخت وجه</button></div></div>
-      <div class="card"><h3 class="card-title">گردش حساب به ترتیب تاریخ</h3>${tx.length?`<div class="table-wrap"><table><thead><tr><th>تاریخ</th><th>شرح</th><th>اثر بر حساب ما</th><th>مانده</th></tr></thead><tbody>${tx.map(t=>`<tr><td>${dateFa(t.date)}${t.time?' · '+escapeHtml(t.time):''}</td><td>${escapeHtml(t.title)}<div class="row-actions">${customerTransactionActions(t,c)}</div></td><td class="${t.amount>0?'orange':t.amount<0?'green':''}">${t.amount>0?'به نفع ما':t.amount<0?'به نفع طرف حساب':'بدون تغییر'} ${money(Math.abs(t.amount),ws)}</td><td>${balanceLabel(t.balance)}</td></tr>`).join('')}</tbody></table></div>`:emptyBox('↔','گردش حسابی وجود ندارد')}</div>
-      <div class="actions"><button class="btn outline" data-action="back-customers">بازگشت به طرف حساب‌ها</button><button class="btn danger" data-action="delete-customer" data-id="${c.id}">حذف طرف حساب</button></div>`;
+      <div class="stats-grid" style="margin-top:12px">${detailStat(records(ws.invoices.filter(x=>!purchase(x)&&x.customerId===c.id)),'مجموع فروش به '+name,money(customerSales,ws))}${detailStat(records(ws.payments.filter(x=>!purchase(x)&&x.customerId===c.id)),'مجموع دریافتی از '+name,money(customerReceipts,ws),`(${money(customerCheckReceipts,ws)} بابت چک دریافتی)`,'green')}${detailStat(records(buys),'مجموع خرید از '+name,money(sum(buys.map(i=>i.total))))}${detailStat(records(payouts),'مجموع پرداخت به '+name,money(sum(payouts.map(i=>i.amount))))}</div>
+      <div class="balance-box"><span class="small muted">مانده فعلی حساب</span><strong class="${bal>0?'green':bal<0?'red':''}">${money(Math.abs(bal),ws)}</strong></div><div class="row-sub">${bal>0?money(bal)+' از '+name+' طلبکار هستم':bal<0?money(-bal)+' به '+name+' بدهکار هستم':'حساب با '+name+' تسویه است'}</div>
+      <div class="actions" style="margin-top:12px"><button class="btn small-btn" data-action="add-payment" data-customer="${c.id}">ثبت دریافت وجه از ${name}</button><button class="btn small-btn secondary" data-action="add-invoice" data-customer="${c.id}">ثبت فاکتور فروش برای ${name}</button><button class="btn danger small-btn" data-action="add-purchase" data-customer="${c.id}">ثبت فاکتور خرید از ${name}</button><button class="btn small-btn outline" data-action="add-adjustment" data-customer="${c.id}">اصلاح مانده حساب با ${name} (بدون جابه‌جایی پول)</button><button class="btn small-btn outline" data-action="add-adjustment-payment" data-customer="${c.id}">ثبت پرداخت وجه به ${name}</button></div></div>
+      <div class="card"><h3 class="card-title">گردش حساب به ترتیب تاریخ</h3>${tx.length?`<div class="table-wrap ledger-table"><table><thead><tr><th>تاریخ</th><th>شرح</th><th>اثر بر حساب ما</th><th>مانده</th></tr></thead><tbody>${tx.map(t=>`<tr><td>${dateFa(t.date)}${t.time?' · '+escapeHtml(t.time):''}</td><td>${escapeHtml(t.title)}<div class="row-actions">${customerTransactionActions(t,c)}</div></td><td class="${t.amount>0?'orange':t.amount<0?'green':''}">${escapeHtml(effectText(t,c))}</td><td>${escapeHtml(namedBalance(t.balance,c))}</td></tr>`).join('')}</tbody></table></div>`:emptyBox('↔','گردش حسابی وجود ندارد')}</div>
+      <div class="actions"><button class="btn outline" data-action="back-customers">بازگشت</button><button class="btn danger" data-action="delete-customer" data-id="${c.id}">حذف ${name}</button></div>`;
   }
 
   function renderProducts(){
@@ -558,7 +800,7 @@
   function productStockAtDate(ws,productId,endDate){
     let total=0;
     for(const m of ws.stockMovements||[])if(m.productId===productId&&m.date<=endDate)total+=(m.type==='in'?1:-1)*Number(m.baseQty||0);
-    for(const inv of ws.invoices||[]){if(!inv.stockApplied||inv.date>endDate)continue;for(const item of inv.items||[])if(!item.service&&item.productId===productId)total-=Number(item.baseQty??(Number(item.qty||0)*Number(item.unitFactor||1)));}
+    for(const inv of ws.invoices||[]){if(!inv.stockApplied||inv.date>endDate)continue;for(const item of inv.items||[])if(!item.service&&item.productId===productId)total+=(purchase(inv)?1:-1)*Number(item.baseQty??(Number(item.qty||0)*Number(item.unitFactor||1)));}
     return total;
   }
   function renderInventory(){
@@ -567,27 +809,27 @@
     const sortMode=ws.inventorySort||'high';
     rows.sort((a,b)=>sortMode==='name'?a.p.name.localeCompare(b.p.name,'fa'):sortMode==='low'?(a.stock-b.stock||a.p.name.localeCompare(b.p.name,'fa')):(b.stock-a.stock||a.p.name.localeCompare(b.p.name,'fa')));
     const totalProducts=rows.length,zero=rows.filter(x=>x.stock<=0).length;
-    const moves=[...(ws.stockMovements||[]).filter(m=>m.date>=w.start&&m.date<=w.end&&m.date<=asOf).map(m=>({...m,recordKind:'movement'})),...(ws.invoices||[]).filter(i=>i.date>=w.start&&i.date<=w.end&&i.date<=asOf&&i.stockApplied).flatMap(i=>(i.items||[]).filter(x=>!x.service).map(it=>({id:`sale-${i.id}-${it.productId}`,productId:it.productId,date:i.date,type:'out',qty:it.qty,unit:it.unit,note:`فروش در فاکتور ${i.number}`,recordKind:'sale'})))].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,25);
+    const moves=[...(ws.stockMovements||[]).filter(m=>m.date>=w.start&&m.date<=w.end&&m.date<=asOf).map(m=>({...m,recordKind:'movement'})),...(ws.invoices||[]).filter(i=>i.date>=w.start&&i.date<=w.end&&i.date<=asOf&&i.stockApplied).flatMap(i=>(i.items||[]).filter(x=>!x.service).map(it=>({id:`sale-${i.id}-${it.productId}`,productId:it.productId,date:i.date,type:purchase(i)?'in':'out',invoiceId:i.id,qty:it.qty,unit:it.unit,note:`${invoiceTitle(i)} ${i.number}`,recordKind:'sale'})))].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,25);
     return `${pageHead('موجودی انبار','موجودی در پایان بازه انتخاب‌شده و تاریخ آخرین گردش',button('＋ تعریف کالای جدید','add-product','secondary')+button('＋ ثبت ورود یا خروج کالا به انبار','add-stock'))}
-      <div class="card"><div class="filter-line"><label>نمایش موجودی در بازه زمانی</label>${sortSelectHtml('inventory-period',[{value:'all',label:'کل زمان / موجودی فعلی'},{value:'day',label:'یک روز اخیر'},{value:'week',label:'یک هفته اخیر'},{value:'month',label:'یک ماه اخیر'},{value:'custom',label:'انتخاب بازه دلخواه'}],inventoryPeriod)}</div>${inventoryPeriod==='custom'?`${dateRangeFields('inventory',inventoryStart||today(),inventoryEnd||today())}<button class="btn secondary full" data-action="apply-inventory-range">اعمال بازه</button>`:''}
+      <div class="card"><div class="filter-line"><label>نمایش موجودی در بازه زمانی</label>${sortSelectHtml('inventory-period',[{value:'all',label:'کل زمان / موجودی فعلی'},{value:'day',label:'یک روز اخیر'},{value:'week',label:'یک هفته اخیر'},{value:'month',label:'یک ماه اخیر'},{value:'custom',label:'انتخاب بازه زمانی دلخواه'}],inventoryPeriod)}</div>${inventoryPeriod==='custom'?`${dateRangeFields('inventory',inventoryStart||today(),inventoryEnd||today())}<button class="btn secondary full" data-action="apply-inventory-range">اعمال بازه</button>`:''}
       <div class="stats-grid">${detailStat(rows.map(x=>[asOf,x.p.name,fmt(x.stock)+' '+x.p.baseUnit]),'تعداد کالاها',fmt(totalProducts))}${detailStat(rows .filter(x=>x.stock<=0).map(x=>[asOf,x.p.name,fmt(x.stock)+' '+x.p.baseUnit]),'کالاهای بدون موجودی',fmt(zero),'موجودی صفر یا منفی','orange')}</div>
       <div class="setting-row"><h3 class="card-title" style="margin:0">موجودی کالاها تا ${dateFa(asOf)}</h3>${sortSelectHtml('inventory-sort',[{value:'high',label:'موجودی بیشتر'},{value:'low',label:'موجودی کمتر'},{value:'name',label:'ترتیب الفبایی'}],sortMode)}</div>
-      ${rows.length?`<div class="list">${rows.map(({p,stock,lastMoveDate})=>`<div class="list-row"><div class="row-main"><div class="row-title">${escapeHtml(p.name)}</div><div class="row-sub">${escapeHtml(p.category||'بدون دسته')} · آخرین ثبت ورود، خروج یا فروش: ${lastMoveDate?dateFa(lastMoveDate):'ثبت نشده'}</div><div class="row-sub">${stockBreakdown(p,stock)}</div></div><div class="row-end"><b class="amount ${stock<=0?'red':'green'}">${fmt(stock)} ${escapeHtml(p.baseUnit||'عدد')}</b><button class="text-link" data-action="add-stock" data-id="${p.id}">ثبت ورود یا خروج کالا به انبار</button><button class="text-link" data-action="edit-product" data-id="${p.id}">ویرایش کالا</button><button class="text-link danger-link" data-action="delete-product" data-id="${p.id}">${ws.stockMovements.some(m=>m.productId===p.id)||ws.invoices.some(i=>i.items.some(x=>x.productId===p.id))?'بایگانی کالا':'حذف کالا'}</button></div></div>`).join('')}</div>`:emptyBox('▦','ابتدا کالا تعریف کنید')}</div>
-      <div class="card"><h3 class="card-title">گردش‌های انبار در بازه</h3>${moves.length?`<div class="list">${moves.map(m=>{const p=ws.products.find(x=>x.id===m.productId);return `<div class="list-row"><div class="row-main"><b>${escapeHtml(p?.name||'کالای حذف‌شده')}</b><div class="row-sub">${dateFa(m.date)}${m.time?' · '+escapeHtml(m.time):''} · ${escapeHtml(m.note||'بدون توضیح')}</div></div><div class="row-end"><b class="amount ${m.type==='in'?'green':'red'}">${m.type==='in'?'+':'−'} ${fmt(m.qty)} ${escapeHtml(m.unit||'')}</b></div>${m.recordKind==='sale'?badge('فروش فاکتور'): `<button class="text-link danger-link" data-action="delete-stock-move" data-id="${m.id}">حذف</button>`}</div>`}).join('')}</div>`:emptyBox('↔','گردشی در بازه انتخابی ثبت نشده')}</div>
-      <div class="notice">فروش‌ها تا تاریخ انتخاب‌شده از موجودی کسر شده‌اند. کالاهای دارای موجودی بر اساس گردش ثبت‌شده و فروش‌های انباردار نمایش داده می‌شوند.</div>`;
+      ${rows.length?`<div class="list">${rows.map(({p,stock,lastMoveDate})=>`<div class="list-row"><div class="row-main"><div class="row-title">${escapeHtml(p.name)}</div><div class="row-sub">${escapeHtml(p.category||'بدون دسته')} · آخرین ثبت ورود، خروج یا فروش: ${lastMoveDate?dateFa(lastMoveDate):'ثبت نشده'}</div><div class="row-sub">${stockBreakdown(p,stock)}</div></div><div class="row-end"><b class="amount stock-count ${stock<=0?'red':'green'}">${fmt(stock)} ${escapeHtml(p.baseUnit||'عدد')}</b><button class="text-link" data-action="add-stock" data-id="${p.id}">ثبت ورود یا خروج کالا به انبار</button><button class="text-link" data-action="edit-product" data-id="${p.id}">ویرایش کالا</button><button class="text-link danger-link" data-action="delete-product" data-id="${p.id}">${ws.stockMovements.some(m=>m.productId===p.id)||ws.invoices.some(i=>i.items.some(x=>x.productId===p.id))?'بایگانی کالا':'حذف کالا'}</button></div></div>`).join('')}</div>`:emptyBox('▦','ابتدا کالا تعریف کنید')}</div>
+      <div class="card"><h3 class="card-title">گردش‌های انبار در بازه</h3>${moves.length?`<div class="list">${moves.map(m=>{const p=ws.products.find(x=>x.id===m.productId);return `<div class="list-row"><div class="row-main"><b>${escapeHtml(p?.name||'کالای حذف‌شده')}</b><div class="row-sub">${dateFa(m.date)}${m.time?' · '+escapeHtml(m.time):''} · ${escapeHtml(m.note||'بدون توضیح')}</div></div><div class="row-end"><b class="amount ${m.type==='in'?'green':'red'}">${m.type==='in'?'+':'−'} ${fmt(m.qty)} ${escapeHtml(m.unit||'')}</b></div>${m.recordKind==='sale'?`<button class="text-link" data-action="view-invoice" data-id="${m.invoiceId}">${m.type==='in'?'فاکتور خرید':'فاکتور فروش'}</button>`: `<button class="text-link danger-link" data-action="delete-stock-move" data-id="${m.id}">حذف</button>`}</div>`}).join('')}</div>`:emptyBox('↔','گردشی در بازه انتخابی ثبت نشده')}</div>
+    <div class="notice">خرید کالا موجودی را افزایش می‌دهد و فروش آن را کاهش می‌دهد.</div>`;
   }
 
   function renderInvoices(){
     const ws=activeWs(),q=currentSearch.trim().toLowerCase(),start=invoiceStart||'0000-01-01',end=invoiceEnd||'9999-12-31';
-    let rows=[...ws.invoices].filter(i=>i.date>=start&&i.date<=end&&`${i.number} ${customerById(i.customerId)?.name||''}`.toLowerCase().includes(q));
+    let rows=ws.invoices.filter(i=>purchase(i)===(page==='purchases')).filter(i=>i.date>=start&&i.date<=end&&`${i.number} ${customerById(i.customerId)?.name||''}`.toLowerCase().includes(q));
     rows.sort((a,b)=>invoiceSort==='oldest'?a.date.localeCompare(b.date):invoiceSort==='high'?b.total-a.total:invoiceSort==='low'?a.total-b.total:b.date.localeCompare(a.date));
     const sales=sum(rows.map(i=>i.total));
-    return `${pageHead('فاکتورهای فروش','در حالت پیش‌فرض همه فاکتورها از جدیدترین به قدیمی‌ترین نمایش داده می‌شوند',button('＋ فاکتور جدید','add-invoice'))}
+    return `${pageHead(page==='purchases'?'فاکتورهای خرید':'فاکتورهای فروش','در حالت پیش‌فرض همه فاکتورها از جدیدترین به قدیمی‌ترین نمایش داده می‌شوند',page==='purchases'?button('ثبت فاکتور خرید کالا','add-purchase','danger'):button('ثبت فاکتور فروش','add-invoice')+button('فاکتورهای خرید','go-purchases','outline'))}
       <div class="card"><div class="filter-line"><label>مرتب‌سازی بر اساس</label>${sortSelectHtml('invoice-sort',[{value:'newest',label:'جدیدترین تاریخ'},{value:'oldest',label:'قدیمی‌ترین تاریخ'},{value:'high',label:'بیشترین مبلغ'},{value:'low',label:'کمترین مبلغ'}],invoiceSort)}</div>
       <b class="small">بازه زمانی فاکتورها</b>${dateRangeFields('invoice',invoiceStart,invoiceEnd)}<div class="actions"><button class="btn secondary" data-action="apply-invoice-range">اعمال بازه</button><button class="btn outline" data-action="clear-invoice-range">نمایش همه</button></div>
       <div class="toolbar"><div class="search"><input data-search placeholder="جست‌وجوی شماره فاکتور یا طرف حساب..." value="${escapeHtml(currentSearch)}"></div><span class="pill">${fmt(rows.length)} فاکتور</span></div>
-      <div class="invoice-sales-total" ${drill("ریز فروش",records(rows))}><span>مجموع فروش در این بازه</span><b>${money(sales,ws)}</b></div>
-      ${rows.length?`<div class="list">${rows.map(i=>`<div class="list-row"><div class="row-main"><button class="text-link" style="padding:0;text-align:right" data-action="view-invoice" data-id="${i.id}"><span class="row-title">فاکتور ${escapeHtml(i.number)}</span></button><div class="row-sub">${escapeHtml(customerById(i.customerId)?.name||'طرف حساب حذف‌شده')} · ${dateFa(i.date)}${i.time?' · '+escapeHtml(i.time):''}</div></div><div class="row-end"><div class="amount">${money(i.total,ws)}</div>${badge(invoiceStatus(i),invoiceRemaining(i)<=0?'green-pill':invoiceAllocated(i)>0?'orange-pill':'red-pill')}</div><button class="text-link" data-action="view-invoice" data-id="${i.id}">›</button></div>`).join('')}</div>`:emptyBox('▤','فاکتوری در این بازه ثبت نشده','بازه زمانی یا عبارت جست‌وجو را تغییر دهید.')}</div>`;
+      <div class="invoice-sales-total" ${drill(page==='purchases'?'ریز خرید':'ریز فروش',records(rows))}><span>مجموع ${page==='purchases'?'خرید':'فروش'} در این بازه</span><b>${money(sales,ws)}</b></div>
+      ${rows.length?`<div class="list">${rows.map(i=>`<div class="list-row"><div class="row-main"><button class="text-link" style="padding:0;text-align:right" data-action="view-invoice" data-id="${i.id}"><span class="row-title">${invoiceTitle(i)} ${escapeHtml(i.number)}</span></button><div class="row-sub">${escapeHtml(customerById(i.customerId)?.name||'طرف حساب حذف‌شده')} · ${dateFa(i.date)}${i.time?' · '+escapeHtml(i.time):''}</div></div><div class="row-end"><div class="amount">${money(i.total,ws)}</div>${badge(invoiceStatus(i),invoiceRemaining(i)<=0?'green-pill':invoiceAllocated(i)>0?'orange-pill':'red-pill')}</div><button class="text-link" data-action="view-invoice" data-id="${i.id}">›</button></div>`).join('')}</div>`:emptyBox('▤','فاکتوری در این بازه ثبت نشده','بازه زمانی یا عبارت جست‌وجو را تغییر دهید.')}</div>`;
   }
 
   function renderPayments(){homeTab='transactions';return renderDashboard();}
@@ -602,17 +844,17 @@
 
   function renderExpenses(){
     const ws=activeWs(), q=currentSearch.trim().toLowerCase();
-    const rows=[...ws.expenses].filter(e=>`${e.title} ${e.category||''} ${e.note||''}`.toLowerCase().includes(q));
+    const rows=[...ws.expenses,...purchaseExpenses(ws)].filter(e=>`${e.title} ${e.category||''} ${e.note||''}`.toLowerCase().includes(q));
     rows.sort((a,b)=>expenseSort==='oldest'?a.date.localeCompare(b.date):expenseSort==='high'?b.amount-a.amount:expenseSort==='low'?a.amount-b.amount:b.date.localeCompare(a.date));
-    return `${pageHead('هزینه‌ها','ثبت هزینه‌های جاری کسب‌وکار',button('＋ هزینه جدید','add-expense'))}
+    return `${pageHead('هزینه‌ها','ثبت هزینه‌های جاری کسب‌وکار',button('ثبت هزینه','add-expense','danger')+button('ثبت فاکتور خرید کالا','add-purchase','danger'))}
       <div class="card"><div class="filter-line"><label>مرتب‌سازی بر اساس</label>${sortSelectHtml('expense-sort',[{value:'newest',label:'جدیدترین'},{value:'oldest',label:'قدیمی‌ترین'},{value:'high',label:'بیشترین مبلغ'},{value:'low',label:'کمترین مبلغ'}],expenseSort)}</div><div class="toolbar"><div class="search"><input data-search placeholder="جست‌وجوی شرح هزینه..." value="${escapeHtml(currentSearch)}"></div><span class="pill">${fmt(rows.length)} مورد</span></div><div class="invoice-sales-total" ${drill("ریز هزینه‌ها",records(rows))}><span>مجموع هزینه‌های نمایش‌داده‌شده</span><b>${money(sum(rows.map(e=>e.amount)),ws)}</b></div>
-      <div class="card">${rows.length?`<div class="list">${rows.map(e=>`<div class="list-row"><div class="row-main"><div class="row-title">${escapeHtml(e.title)}</div><div class="row-sub">${dateFa(e.date)}${e.time?' · '+escapeHtml(e.time):''} · ${escapeHtml(e.category||'بدون دسته')}</div></div><div class="row-end"><div class="amount red">${money(e.amount,ws)}</div></div><div><button class="text-link" data-action="edit-expense" data-id="${e.id}">ویرایش</button><button class="text-link danger-link" data-action="delete-expense" data-id="${e.id}">حذف</button></div></div>`).join('')}</div>`:emptyBox('−','هزینه‌ای ثبت نشده','هزینه‌هایی مثل اجاره، حمل‌ونقل و سایر مخارج را ثبت کنید.')}</div>`;
+      <div class="card">${rows.length?`<div class="list">${rows.map(e=>`<div class="list-row"><div class="row-main"><div class="row-title">${escapeHtml(e.title)}</div><div class="row-sub">${dateFa(e.date)}${e.time?' · '+escapeHtml(e.time):''} · ${escapeHtml(e.category||'بدون دسته')}</div></div><div class="row-end"><div class="amount red">${money(e.amount,ws)}</div></div><div><button class="text-link" data-action="${purchase(e)?'view-invoice':'edit-expense'}" data-id="${e.id}">${purchase(e)?'نمایش':'ویرایش'}</button><button class="text-link danger-link" data-action="${purchase(e)?'delete-invoice':'delete-expense'}" data-id="${e.id}">حذف</button></div></div>`).join('')}</div>`:emptyBox('−','هزینه‌ای ثبت نشده','هزینه‌هایی مثل اجاره، حمل‌ونقل و سایر مخارج را ثبت کنید.')}</div>`;
   }
 
   function renderReports(){
     const ws=activeWs(), start=reportStart||currentJalaliMonthStart(), end=reportEnd||today();
     const within=x=>x>=start&&x<=end;
-    const inv=ws.invoices.filter(i=>within(i.date)), pay=ws.payments.filter(p=>within(p.date)), exp=ws.expenses.filter(e=>within(e.date));
+    const inv=ws.invoices.filter(i=>!purchase(i)&&within(i.date)), pay=ws.payments.filter(p=>within(p.date)), exp=[...ws.expenses,...purchaseExpenses(ws)].filter(e=>within(e.date));
     const sales=sum(inv.map(i=>i.total)), receipts=sum(pay.map(p=>p.amount)), costs=sum(exp.map(e=>e.amount));
     const byCat=Object.create(null),categoryDetails=Object.create(null);
     for(const i of inv){
@@ -630,8 +872,8 @@
     const allCostsKnown=inv.length>0 && inv.every(i=>i.items.every(it=>Number(it.costPrice||0)>0));
     const estimatedGross=allCostsKnown?inv.reduce((acc,i)=>acc+i.items.reduce((s,it)=>s+(Number(it.price||0)-Number(it.costPrice||0))*Number(it.qty||0),0)-Number(i.discount||0),0):null;
     return `${pageHead('گزارش‌ها','گزارش فروش و دریافت در بازه دلخواه',`<button class="btn small-btn secondary" data-action="print-report">چاپ گزارش</button><button class="btn small-btn" data-action="share-report">اشتراک‌گذاری</button>`)}
-      <div class="card"><h3 class="card-title">فیلتر زمانی</h3><div class="form-grid"><div class="field"><label>از تاریخ</label><div class="date-input-wrap"><input id="report-start" type="text" inputmode="none" autocomplete="off" data-jalali-date readonly placeholder="انتخاب تاریخ" value="${escapeHtml(jalaliInput(start))}"><button class="date-picker-btn" type="button" data-action="open-calendar" data-date-id="report-start">▦ تقویم</button></div></div><div class="field"><label>تا تاریخ</label><div class="date-input-wrap"><input id="report-end" type="text" inputmode="none" autocomplete="off" data-jalali-date readonly placeholder="انتخاب تاریخ" value="${escapeHtml(jalaliInput(end))}"><button class="date-picker-btn" type="button" data-action="open-calendar" data-date-id="report-end">▦ تقویم</button></div></div></div><button class="btn full" data-action="apply-report">اعمال بازه</button></div>
-      <div class="stats-grid">${detailStat(records(inv),'فروش در بازه',money(sales,ws))}${detailStat(records(pay),'دریافت در بازه',money(receipts,ws),`(${money(sum(pay.filter(p=>p.method==='چک').map(p=>p.amount)),ws)} بابت چک دریافتی)`,'green')}${detailStat(records(exp),'هزینه در بازه',money(costs,ws),`(${money(sum(exp.filter(e=>e.method==='چک').map(e=>e.amount)),ws)} بابت چک صادرشده)`,'red')}${detailStat([...records(inv),...records(exp).map(([d,n,v])=>[d,'هزینه · '+n,'− '+v])],'فروش منهای هزینه‌های ثبت‌شده',money(sales-costs,ws),'قیمت خرید کالاها در این عدد کسر نشده است',sales-costs>=0?'green':'red')}</div>
+      <div class="card"><h3 class="card-title">فیلتر زمانی</h3><div class="form-grid"><div class="field"><label>از تاریخ</label><div class="date-input-wrap"><input id="report-start" type="text" inputmode="none" autocomplete="off" data-jalali-date readonly placeholder="انتخاب تاریخ" value="${escapeHtml(jalaliInput(start))}"><button class="date-picker-btn" type="button" data-action="open-calendar" data-date-id="report-start">▦ تقویم</button></div></div><div class="field"><label>تا تاریخ</label><div class="date-input-wrap"><input id="report-end" type="text" inputmode="none" autocomplete="off" data-jalali-date readonly placeholder="انتخاب تاریخ" value="${escapeHtml(jalaliInput(end))}"><button class="date-picker-btn" type="button" data-action="open-calendar" data-date-id="report-end">▦ تقویم</button></div></div></div><button class="btn full" data-action="apply-report">اعمال بازه زمانی انتخاب شده</button></div>
+      <div class="stats-grid">${detailStat(records(inv),'فروش در بازه زمانی انتخابی',money(sales,ws))}${detailStat(records(pay),'دریافت وجه در بازه زمانی انتخابی',money(receipts,ws),`(${money(sum(pay.filter(p=>p.method==='چک').map(p=>p.amount)),ws)} بابت چک دریافتی)`,'green')}${detailStat(records(exp),'هزینه در بازه زمانی انتخابی',money(costs,ws),`(${money(sum(exp.filter(e=>e.method==='چک').map(e=>e.amount)),ws)} بابت چک صادرشده)`,'red')}${detailStat([...records(inv),...records(exp).map(([d,n,v])=>[d,'هزینه · '+n,'− '+v])],'فروش منهای هزینه در بازه زمانی انتخابی',money(sales-costs,ws),'شامل فاکتورهای خرید و هزینه‌های متفرقه',sales-costs>=0?'green':'red')}</div>
       <div class="card"><h3 class="card-title">فروش به تفکیک دسته کالا</h3>${Object.keys(byCat).length?Object.entries(byCat).sort((a,b)=>b[1]-a[1]).map(([name,value])=>`<div ${drill(name,categoryDetails[name])} style="margin-bottom:12px"><div class="list-row" style="padding:3px 0 7px;border:0"><span>${escapeHtml(name)}</span><b>${money(value,ws)}</b></div><div class="progress"><i style="width:${Math.max(2,sales?Math.min(100,value/sales*100):0)}%"></i></div></div>`).join(''):emptyBox('▥','فروشی در این بازه ثبت نشده')}</div>
       <div class="card"><h3 class="card-title">امروز از چه کسانی طلب داریم؟</h3>${debtors.length?debtors.slice(0,10).map(x=>`<div class="list-row"><div class="row-main"><div class="row-title">${escapeHtml(x.c.name)}</div></div><b class="amount green">${money(x.b,ws)}</b><button class="text-link" data-action="view-customer" data-id="${x.c.id}">پرونده</button></div>`).join(''):emptyBox('✓','طرف حسابی که به ما بدهکار باشد وجود ندارد')}</div>
       <div class="card"><h3 class="card-title">امروز به چه کسانی بدهکاریم؟</h3>${creditors.length?creditors.slice(0,10).map(x=>`<div class="list-row"><div class="row-main"><div class="row-title">${escapeHtml(x.c.name)}</div></div><b class="amount red">${money(x.b,ws)}</b><button class="text-link" data-action="view-customer" data-id="${x.c.id}">پرونده</button></div>`).join(''):emptyBox('✓','طرف حسابی که ما به او بدهکار باشیم وجود ندارد')}</div>
@@ -650,6 +892,7 @@
   }
 
   function renderMore(){return `${pageHead('بخش‌های دیگر','مدیریت ابزارها و تنظیمات')}${renderAccountSummary()}<button class="btn full" data-action="assistant">دستیار دفتر حساب</button><div class="quick-grid">
+      <button class="quick-tile" data-action="go-purchases"><b>فاکتورهای خرید</b></button><button class="quick-tile" data-action="go-receivables"><b>لیست طلب‌ها</b></button><button class="quick-tile" data-action="go-payables"><b>لیست بدهی‌ها</b></button>
     <button class="quick-tile" data-action="go-products"><span class="quick-icon">▦</span><span><b>کالاها و خدمات</b><small>تعریف کالا و دسته‌بندی</small></span></button>
 
     <button class="quick-tile" data-action="go-expenses"><span class="quick-icon">−</span><span><b>هزینه‌ها</b><small>ثبت مخارج</small></span></button>
@@ -660,9 +903,9 @@
 
   function renderChecks(){
     const ws=activeWs();
-    const checks=[...(ws.payments||[]).filter(x=>x.method==='چک').map(x=>({kind:'received',date:x.date,time:x.time||'',dueDate:x.dueDate||x.date,amount:x.amount,name:customerById(x.customerId)?.name||'طرف حساب حذف‌شده',note:x.reference||x.note||'',id:x.id})),...(ws.expenses||[]).filter(x=>x.method==='چک').map(x=>({kind:'issued',date:x.date,time:x.time||'',dueDate:x.dueDate||x.date,amount:x.amount,name:x.title,note:x.note||'',id:x.id}))].sort((a,b)=>a.dueDate.localeCompare(b.dueDate)||a.date.localeCompare(b.date));
+    const checks=[...(ws.payments||[]).filter(x=>x.method==='چک').map(x=>({kind:'received',date:x.date,time:x.time||'',dueTime:x.dueTime||'09:00',dueDate:x.dueDate||x.date,amount:x.amount,name:customerById(x.customerId)?.name||'طرف حساب حذف‌شده',note:x.reference||x.note||'',id:x.id})),...[...ws.expenses,...ws.adjustments.filter(x=>x.kind==='payout')].filter(x=>x.method==='چک').map(x=>({kind:'issued',date:x.date,time:x.time||'',dueTime:x.dueTime||'09:00',dueDate:x.dueDate||x.date,amount:x.amount,name:x.title||customerById(x.customerId)?.name,note:x.note||'',id:x.id}))].sort((a,b)=>a.dueDate.localeCompare(b.dueDate)||a.date.localeCompare(b.date));
     const received=checks.filter(x=>x.kind==='received'),issued=checks.filter(x=>x.kind==='issued');
-    const group=(title,rows,kind)=>`<div class="card"><h3 class="card-title">${title}</h3>${rows.length?`<div class="list">${rows.map(x=>`<div class="list-row"><div class="row-main"><b>${escapeHtml(x.name)}</b><div class="row-sub">ثبت ${dateFa(x.date)}${x.time?' · '+escapeHtml(x.time):''} · سررسید ${dateFa(x.dueDate)}${x.note?' · '+escapeHtml(x.note):''}</div></div><b class="amount ${kind==='received'?'green':'red'}">${money(x.amount,ws)}</b></div>`).join('')}</div>`:emptyBox('✓','چکی ثبت نشده')}</div>`;
+    const group=(title,rows,kind)=>`<div class="card"><h3 class="card-title">${title}</h3>${rows.length?`<div class="list">${rows.map(x=>`<div class="list-row"><div class="row-main"><b>${escapeHtml(x.name)}</b><div class="row-sub">ثبت ${dateFa(x.date)}${x.time?' · '+escapeHtml(x.time):''} · سررسید ${dateFa(x.dueDate)} · ${escapeHtml(x.dueTime)}${x.note?' · '+escapeHtml(x.note):''}</div></div><b class="amount ${kind==='received'?'green':'red'}">${money(x.amount,ws)}</b></div>`).join('')}</div>`:emptyBox('✓','چکی ثبت نشده')}</div>`;
     return `${pageHead('چک‌های دریافتی و پرداختی','فهرست همه چک‌های ثبت‌شده')}${detailStat(records(received),'جمع چک‌های دریافتی',money(sum(received.map(x=>x.amount)),ws),'')}${detailStat(records(issued),'جمع چک‌های صادرشده',money(sum(issued.map(x=>x.amount)),ws),'')}${group('چک‌های دریافتی',received,'received')}${group('چک‌های صادرشده',issued,'issued')}`;
   }
   function renderSettings(){
@@ -756,11 +999,12 @@
     drillRows=[];
     if(!sessionAllowedForCurrentTab()){ $('#app').hidden=true; return; }
     applyAppearanceSettings();
+    scheduleDues();
     const ws=activeWs(); $('#workspace-caption').textContent=ws?.name||'مدیریت فروش و حساب طرف حساب‌ها';
     const profileMark=$('.brand-mark');if(profileMark)profileMark.innerHTML=data.profilePhoto?`<img src="${escapeHtml(data.profilePhoto)}" alt="پروفایل">`:'د';
-    $$('.nav-item').forEach(b=>{const activePage=['customer-detail','payments','transactions'].includes(page)?'dashboard':page;b.classList.toggle('active',b.dataset.page===activePage||(['products','expenses','settings','backup','checks'].includes(page)&&b.dataset.page==='more'));});
+    $$('.nav-item').forEach(b=>{const activePage=['customer-detail','payments','transactions'].includes(page)?'dashboard':page;b.classList.toggle('active',b.dataset.page===activePage||(['products','expenses','settings','backup','checks','purchases','receivables','payables'].includes(page)&&b.dataset.page==='more'));});
     if(page==='backup'){$('#main').innerHTML=renderBackup();return;}
-    const pages={dashboard:renderDashboard,customers:renderCustomers,'customer-detail':renderCustomerDetail,products:renderProducts,inventory:renderInventory,invoices:renderInvoices,payments:renderPayments,expenses:renderExpenses,reports:renderReports,settings:renderSettings,checks:renderChecks,more:renderMore};
+    const pages={purchases:renderInvoices,receivables:renderDues,payables:renderDues,dashboard:renderDashboard,customers:renderCustomers,'customer-detail':renderCustomerDetail,products:renderProducts,inventory:renderInventory,invoices:renderInvoices,payments:renderPayments,expenses:renderExpenses,reports:renderReports,settings:renderSettings,checks:renderChecks,more:renderMore};
     $('#main').innerHTML=(pages[page]||renderDashboard)();
     applyPhraseCustomizations();
     if(phraseEditMode)$('#main').insertAdjacentHTML('afterbegin','<div class="phrase-edit-toolbar"><span>ویرایش متن با لمس آن روشن است؛ برای اصلاح عبارت روی آن بزنید.</span><button class="btn small-btn" data-action="disable-phrase-edit">پایان ویرایش</button></div>');
@@ -857,7 +1101,7 @@
     }
   }
   function refreshHints(){
-    const f=$('#modal-root form');if(!f||!data||!['invoice-form','payment-form','expense-form','product-form','customer-form','stock-form','adjustment-form'].includes(f.id))return;
+    const f=$('#modal-root form');if(!f||!data||!['due-form','invoice-form','payment-form','expense-form','product-form','customer-form','stock-form','adjustment-form'].includes(f.id))return;
     const val=n=>f.elements.namedItem(n)?.value||'',currency=activeWs().currency;
     const cash=n=>fmt(n)+' '+currency;
     for(const input of $$('input[type=number]',f)){
@@ -867,11 +1111,13 @@
     for(const input of $$('[data-unit-factor]:not([data-decimal])',f)){input.type='text';input.inputMode='decimal';input.dataset.decimal='1'}
     for(const input of $$('[data-decimal]',f)){
       if(input.matches('.line-qty,[name=qty],[name=initialQty],[data-unit-factor]'))continue;
+      if(input.name!=='priceLarge'||val('salePriceMode')!=='margin')groupMoney(input);
       suffix(input,(input.name==='priceLarge'&&val('salePriceMode')==='margin')?'٪':currency)
     }
     const grid=$('.form-grid',f);
     if(f.id==='customer-form'){
       const amount=num(val('openingBalance')),name=val('name')||'طرف حساب';
+      $('label[for=openingBalance]',f).textContent='مانده حساب با '+name+' از ابتدا';
       hint(f.elements.openingType.closest('.field'),amount?'در شروع حساب، '+cash(amount)+(val('openingType')==='credit'?' به '+name+' بدهکاریم.':' از '+name+' طلب داریم.'):'در شروع حساب، بدهی یا طلبی نداریم.');
     }
     if(f.id==='adjustment-form'){
@@ -914,7 +1160,7 @@
       for(const row of $$('[data-line]',f)){
         const picker=$('.line-product',row);setupPicker(picker);
         const unit=$('.line-unit',row).value,qty=$('.line-qty',row),price=$('.line-price',row);
-        suffix(qty,unit);$('.line-price',row).closest('.field').querySelector('label').textContent='قیمت هر '+(unit||'واحد');
+        suffix(qty,unit);$('.line-price',row).closest('.field').querySelector('label').textContent=(modalMode?.purchase?'قیمت خرید هر ':'قیمت فروش هر ')+(unit||'واحد');
         hint(row,unit?fmt(num(qty.value))+' '+unit+' × '+cash(num(price.value))+' = '+cash(num(qty.value)*num(price.value)):'');
       }
     }
@@ -931,7 +1177,7 @@
     }
   }
   function validateNumber(input){
-    const value=toLatinDigits(input.value.trim()).replace(/٫/g,'.');
+    const value=toLatinDigits(input.value.trim()).replace(/[٬,]/g,'').replace(/٫/g,'.');
     const valid=!value&&!input.required||/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(value)&&Number.isFinite(+value)&&+value>=Number(input.min||0);
     input.setCustomValidity(valid?'':'عدد معتبر با حداقل '+fmt(input.min||0)+' وارد کنید.');
     return valid;
@@ -947,7 +1193,7 @@
       if(t.id==='invoice-customer')openCustomerFromInvoice();else openProductFromInvoice(t.closest('[data-line]'));
     }else t.dataset.previous=t.value;
   },true);
-  for(const name of ['change','input','click'])document.addEventListener(name,e=>{if(e.target.closest('#modal-root'))refreshHints()});
+  for(const name of ['change','input','click'])document.addEventListener(name,e=>{if(e.target.closest('#modal-root'))queueMicrotask(refreshHints)});
 
 
   function modal(title,body,submitLabel='ذخیره'){
@@ -969,7 +1215,7 @@
     const body=`<form id="customer-form"><div class="form-grid">${field('name','نام شخص یا فروشگاه',c.name||'','text',{required:true,span:true})}
       ${selectField('kind','نوع طرف حساب',[{value:'person',label:'شخص'},{value:'store',label:'فروشگاه'}],c.kind||'person')}
       ${field('phone','شماره تماس',c.phone||'','tel')}${field('address','آدرس',c.address||'','text',{span:true})}
-      ${field('openingBalance','مانده اول دوره',c.openingBalance||0,'number',{min:0})}${field('openingDate','تاریخ مانده اول دوره',c.openingDate||c.createdAt||today(),'date',{required:true})}${field('openingTime','ساعت مانده اول دوره',c.openingTime||'00:00','time',{required:true})}
+      ${field('openingBalance','مانده حساب از ابتدا',c.openingBalance||0,'number',{min:0})}${field('openingDate','تاریخ مانده حساب از ابتدا',c.openingDate||c.createdAt||today(),'date',{required:true})}${field('openingTime','ساعت مانده حساب از ابتدا',c.openingTime||'00:00','time',{required:true})}
       ${selectField('openingType','چه کسی بدهکار است؟',[{value:'debit',label:'طرف حساب به ما بدهکار است'},{value:'credit',label:'ما به طرف حساب بدهکاریم'}],c.openingType||'debit')}
       <div class="field span-2"><label>توضیحات</label><textarea name="notes">${escapeHtml(c.notes||'')}</textarea></div></div>
       <div class="modal-actions"><button class="btn" type="submit">${customer?'ذخیره تغییرات':'ثبت طرف حساب'}</button><button class="btn outline" type="button" data-action="close-modal">انصراف</button></div></form>`;
@@ -1041,7 +1287,7 @@
   function invoiceLinesHtml(items=[]){
     const ws=activeWs();const selected=items.length?items:[{productId:'',qty:1,price:0}];
     return selected.map((it,idx)=>{const product=productById(it.productId),units=productUnits(product),selectedUnit=it.unit||product?.baseUnit||product?.unit||'';const selectedFactor=units.find(u=>u.name===selectedUnit)?.factor||Number(it.unitFactor||1);if(it.unit&&!units.some(u=>u.name===it.unit))units.push({name:it.unit,factor:it.unitFactor||1});if(it.unitFactor)for(const u of units)if(u.name===it.unit)u.factor=it.unitFactor;const opts=units.map(u=>`<option value="${escapeHtml(u.name)}" data-factor="${u.factor}" ${u.name===selectedUnit?'selected':''}>${escapeHtml(u.name)}${u.factor>1?` (هر ${escapeHtml(u.name)} ${fmt(u.factor)} ${escapeHtml(product.baseUnit||'')})`:''}</option>`).join('');
-      const price=it.price??(product?Number(product.price||0)*selectedFactor:0);
+      const price=it.price??(product?Number(invoicePrice(product)||0)*selectedFactor:0);
       return `<div class="invoice-line" data-line data-original="${it.productId?idx:-1}"><div class="line-top"><div class="field" style="margin:0"><label>کالا</label><select class="line-product"><option value="">انتخاب کالا...</option>${ws.products.filter(p=>!p.archived||it.productId===p.id).map(p=>`<option value="${p.id}" ${it.productId===p.id?'selected':''}>${escapeHtml(p.name)}${p.archived?' (بایگانی‌شده)':''}</option>`).join('')}</select></div><div class="field" style="margin:0"><label>تعداد</label><input class="line-qty" inputmode="decimal" type="number" min="0.000001" step="any" value="${escapeHtml(it.qty??1)}"></div></div><div class="line-bottom"><div class="field"><label>واحد</label><select class="line-unit">${opts}</select></div><div class="field"><label>قیمت واحد انتخاب‌شده</label><input class="line-price" inputmode="decimal" type="number" min="0" step="any" value="${escapeHtml(price)}"></div><div class="line-total">مبلغ ردیف: <b data-line-total>${money(Number(it.qty||0)*Number(price||0),ws)}</b></div><button class="btn danger small-btn" type="button" data-action="remove-line">حذف ردیف</button></div></div>`;
     }).join('');
   }
@@ -1057,9 +1303,9 @@
     if(customer){const s=$('#invoice-customer');s.add(new Option(customer.name,customer.id,true,true),2);s.dataset.previous=customer.id;s.hidden=false;s.required=true;s.parentNode.querySelector('.empty-create')?.remove()}
     if(product){
       for(const select of $$('.line-product')){select.add(new Option(product.name,product.id),2);select.hidden=false;select.parentNode.querySelector('.empty-create')?.remove()}
-      const html=invoiceLinesHtml([{productId:product.id,unit:product.baseUnit,price:product.price,qty:num($('.line-qty',p.target||document)?.value)||1}]);
+      const html=invoiceLinesHtml([{productId:product.id,unit:product.baseUnit,price:invoicePrice(product),qty:num($('.line-qty',p.target||document)?.value)||1}]);
       if(p.target){p.target.insertAdjacentHTML('afterend',html);p.target.nextElementSibling.dataset.original=-1;p.target.remove()}
-      else {$('#invoice-lines').insertAdjacentHTML('beforeend',invoiceLinesHtml([{productId:product.id,price:product.price,qty:1}]));$('#invoice-lines').lastElementChild.dataset.original=-1}
+      else {$('#invoice-lines').insertAdjacentHTML('beforeend',invoiceLinesHtml([{productId:product.id,price:invoicePrice(product),qty:1}]));$('#invoice-lines').lastElementChild.dataset.original=-1}
     }
     recalcInvoiceModal();refreshHints();for(const [el,y] of p.scroll)el.scrollTop=y;
   }
@@ -1068,19 +1314,20 @@
   }
   function openCustomerFromInvoice(){suspendInvoice();openCustomerForm()}
 
-  function openInvoiceForm(invoice=null,presetCustomer=''){
+  function openInvoiceForm(invoice=null,presetCustomer='',buy=purchase(invoice)){
     if(!invoice&&!ensureTrialCapacity('invoice'))return;
-    const ws=activeWs(),i=invoice||{};modalMode={kind:'invoice',id:invoice?.id};
+    const ws=activeWs(),i=invoice||{};modalMode={kind:'invoice',purchase:buy,id:invoice?.id};
     const customerId=i.customerId||presetCustomer||'';
-    const number=i.number||`F-${String(ws.nextInvoiceNumber).padStart(4,'0')}`;
+    const number=i.number||`${buy?'P':'F'}-${String(ws.nextInvoiceNumber).padStart(4,'0')}`;
     const customerOptions=[{value:'',label:'انتخاب طرف حساب...'},...ws.customers.map(c=>({value:c.id,label:c.name}))];
     const body=`<form id="invoice-form"><div class="form-grid"><div class="field"><label for="invoice-customer">طرف حساب</label><div class="input-suffix"><select id="invoice-customer" name="customerId" required>${customerOptions.map(o=>`<option value="${escapeHtml(o.value)}" ${o.value===customerId?'selected':''}>${escapeHtml(o.label)}</option>`).join('')}</select><button class="btn secondary small-btn" type="button" data-action="invoice-add-customer" aria-label="افزودن طرف حساب">＋<small>جدید</small></button></div></div>
       ${field('number','شماره فاکتور',number,'text',{required:true})}${field('date','تاریخ فاکتور',i.date||today(),'date',{required:true})}${field('time','ساعت فاکتور',i.time||currentTime(),'time',{required:true})}<div class="field"><label>تخفیف کل فاکتور</label><input name="discount" class="invoice-discount" inputmode="decimal" type="number" min="0" step="any" value="${i.discount||0}"></div></div>
       <div class="row" style="justify-content:space-between;align-items:center;margin:8px 0"><b>اقلام فاکتور</b><div class="actions"><button class="btn secondary small-btn" type="button" data-action="add-line">＋ افزودن ردیف</button><button class="btn outline small-btn" type="button" data-action="invoice-add-product">＋ تعریف کالای جدید</button></div></div>
       <div id="invoice-lines">${invoiceLinesHtml(i.items||[])}</div><div class="balance-box"><span class="small muted">مبلغ نهایی فاکتور</span><strong id="invoice-total">${money(i.total||0,ws)}</strong></div>
+      ${deadlineFields(i,true)}
       <div class="field"><label>توضیحات</label><textarea name="notes">${escapeHtml(i.notes||'')}</textarea></div>
       <div class="modal-actions"><button class="btn" type="submit">${invoice?'ذخیره فاکتور':'ثبت فاکتور'}</button><button class="btn outline" type="button" data-action="close-modal">انصراف</button></div></form>`;
-    modal(invoice?'ویرایش فاکتور':'فاکتور فروش جدید',body);recalcInvoiceModal();
+    modal((invoice?'ویرایش ':'ثبت ')+(buy?'فاکتور خرید کالا':'فاکتور فروش'),body);recalcInvoiceModal();
   }
   function trialUsageCount(kind){
     return (data.workspaces||[]).reduce((total,workspace)=>total+(kind==='invoice'?(workspace.invoices||[]).length:kind==='product'?(workspace.products||[]).length:kind==='workspace'?1:0),0);
@@ -1113,7 +1360,7 @@
 
   function paymentInvoiceSelectionHtml(customerId,payment=null){
     const ws=activeWs(),oldPayment=payment||{},oldMap=new Map((oldPayment.customerId===customerId?(oldPayment.allocations||[]):[]).map(a=>[a.invoiceId,Number(a.amount||0)]));
-    const invoices=ws.invoices.filter(i=>i.customerId===customerId&&invoiceRemaining(i)+Number(oldMap.get(i.id)||0)>0).sort((a,b)=>a.date.localeCompare(b.date)||String(a.number).localeCompare(String(b.number)));
+    const invoices=ws.invoices.filter(i=>!purchase(i)&&i.customerId===customerId&&invoiceRemaining(i)+Number(oldMap.get(i.id)||0)>0).sort((a,b)=>a.date.localeCompare(b.date)||String(a.number).localeCompare(String(b.number)));
     if(!invoices.length)return `<div class="notice">برای این طرف حساب فاکتور باز و تسویه‌نشده‌ای وجود ندارد.</div>`;
     return `<div id="payment-invoice-list" class="payment-invoice-list">${invoices.map(inv=>{const remaining=invoiceRemaining(inv)+Number(oldMap.get(inv.id)||0),checked=oldMap.has(inv.id);return `<label class="invoice-allocation-item" data-invoice-item><input type="checkbox" data-invoice-allocation value="${inv.id}" data-remaining="${remaining}" ${checked?'checked':''}><span class="invoice-allocation-text"><b>فاکتور ${escapeHtml(inv.number)}</b><small>${dateFa(inv.date)} · مانده ${money(remaining,ws)}</small></span><span class="invoice-allocation-state">${checked?'انتخاب‌شده':''}</span></label>`;}).join('')}</div><div id="payment-allocation-summary" class="notice">ابتدا مبلغ دریافتی را وارد کنید تا انتخاب فاکتورها فعال شود.</div>`;
   }
@@ -1151,7 +1398,7 @@
     const body=`<form id="payment-form"><div class="form-grid">${selectField('customerId','دریافت از طرف حساب',[{value:'',label:'انتخاب طرف حساب...'},...ws.customers.map(c=>({value:c.id,label:c.name}))],customerId,true)}
       ${field('date','تاریخ دریافت',p.date||today(),'date',{required:true})}${field('time','ساعت',p.time||currentTime(),'time',{required:true})}${field('amount','مبلغ دریافتی',p.amount||'','number',{required:true,min:'1'})}
       ${selectField('method','روش دریافت',[{value:'نقدی',label:'نقدی'},{value:'کارت‌به‌کارت',label:'کارت‌به‌کارت'},{value:'واریز بانکی',label:'واریز بانکی'},{value:'چک',label:'چک'},{value:'سایر',label:'سایر'}],p.method||'واریز بانکی')}
-      <div class="field check-due-field" ${p.method==='چک'?'':'hidden'}><label>تاریخ سررسید چک</label><div class="date-input-wrap"><input id="dueDate" name="dueDate" type="text" readonly data-jalali-date value="${escapeHtml(jalaliInput(p.method==='چک'?(p.dueDate||p.date||today()):''))}"><button type="button" class="date-picker-btn" data-action="open-calendar" data-date-id="dueDate">▦ تقویم</button></div></div>
+      ${checkFields(p)}
       ${field('reference','شماره چک / پیگیری',p.reference||'')}
       <div class="field span-2"><label>این مبلغ بابت کدام فاکتورهاست؟ (اختیاری)</label><div class="small muted">مبلغ دریافتی را وارد کنید. هر فاکتور انتخاب‌شده ابتدا کامل تسویه می‌شود؛ اگر مبلغ برای آخرین فاکتور کافی نباشد، فقط همان فاکتور به‌صورت جزئی پرداخت می‌شود و انتخاب فاکتورهای بعدی متوقف خواهد شد.</div><div id="payment-invoice-area">${paymentInvoiceSelectionHtml(customerId,p)}</div></div>
       <div class="field span-2"><label>توضیحات</label><textarea name="note">${escapeHtml(p.note||'')}</textarea></div></div>
@@ -1169,15 +1416,16 @@
     unitSelect.innerHTML=productUnits(product).map(u=>`<option value="${escapeHtml(u.name)}">${escapeHtml(u.name)}${u.factor===1?"":" (معادل "+fmt(u.factor)+" "+escapeHtml(product.baseUnit||"")+")"}</option>`).join('');
     const current=productStock(activeWs(),product.id);$('#stock-current').textContent=`موجودی فعلی: ${stockBreakdown(product,current)} (${fmt(current)} ${product.baseUnit||'واحد پایه'})`;
   }
-  function openExpenseForm(expense=null){const e=expense||{};modalMode={kind:'expense',id:expense?.id};const body=`<form id="expense-form"><div class="form-grid">${field('title','شرح هزینه',e.title||'','text',{required:true,span:true})}${field('date','تاریخ',e.date||today(),'date',{required:true})}${field('time','ساعت',e.time||currentTime(),'time',{required:true})}${field('amount','مبلغ',e.amount||'','number',{required:true,min:'1'})}${field('category','دسته هزینه',e.category||'عمومی')}${selectField('method','روش پرداخت',[{value:'نقدی',label:'نقدی'},{value:'کارت یا بانک',label:'کارت یا بانک'},{value:'چک',label:'چک'},{value:'سایر',label:'سایر'}],e.method||'نقدی')}<div class="field check-due-field" ${e.method==='چک'?'':'hidden'}><label>تاریخ سررسید چک صادرشده</label><div class="date-input-wrap"><input id="dueDate" name="dueDate" type="text" readonly data-jalali-date value="${escapeHtml(jalaliInput(e.method==='چک'?(e.dueDate||e.date||today()):''))}"><button type="button" class="date-picker-btn" data-action="open-calendar" data-date-id="dueDate">▦ تقویم</button></div></div><div class="field span-2"><label>توضیحات</label><textarea name="note">${escapeHtml(e.note||'')}</textarea></div></div><div class="modal-actions"><button class="btn" type="submit">${expense?'ذخیره تغییرات':'ثبت هزینه'}</button><button class="btn outline" type="button" data-action="close-modal">انصراف</button></div></form>`;modal(expense?'ویرایش هزینه':'ثبت هزینه جدید',body);toggleCheckDueDate('#expense-form');}
+  function openExpenseForm(expense=null){const e=expense||{};modalMode={kind:'expense',id:expense?.id};const body=`<form id="expense-form"><div class="form-grid">${field('title','شرح هزینه',e.title||'','text',{required:true,span:true})}${field('date','تاریخ',e.date||today(),'date',{required:true})}${field('time','ساعت',e.time||currentTime(),'time',{required:true})}${field('amount','مبلغ',e.amount||'','number',{required:true,min:'1'})}${field('category','دسته هزینه',e.category||'عمومی')}${selectField('method','روش پرداخت',[{value:'نقدی',label:'نقدی'},{value:'کارت یا بانک',label:'کارت یا بانک'},{value:'چک',label:'چک'},{value:'سایر',label:'سایر'}],e.method||'نقدی')}${checkFields(e)}<div class="field span-2"><label>توضیحات</label><textarea name="note">${escapeHtml(e.note||'')}</textarea></div></div><div class="modal-actions"><button class="btn" type="submit">${expense?'ذخیره تغییرات':'ثبت هزینه'}</button><button class="btn outline" type="button" data-action="close-modal">انصراف</button></div></form>`;modal(expense?'ویرایش هزینه':'ثبت هزینه جدید',body);toggleCheckDueDate('#expense-form');}
   function openAdjustmentForm(customerId,adjustment=null,payout=false){
-    const a=adjustment||{},paid=a.kind==='payout'||payout===true;
+    if(adjustment?.kind==='due')return openDue(adjustment);const a=adjustment||{},paid=a.kind==='payout'||payout===true;
     modalMode={kind:paid?'payout':'adjustment',id:a.id};
     const title=paid?'پرداخت به طرف حساب':'اصلاح مانده بدون جابه‌جایی پول';
     modal(title,`<form id="adjustment-form"><div class="form-grid">
       ${selectField('customerId','طرف حساب',activeWs().customers.map(c=>({value:c.id,label:c.name})),a.customerId||customerId,true)}
       ${field('date','تاریخ',a.date||today(),'date',{required:true})}${field('time','ساعت',a.time||currentTime(),'time',{required:true})}
-      ${paid?selectField('method','روش پرداخت',['نقدی','کارت‌به‌کارت','واریز بانکی'].map(value=>({value,label:value})),a.method||'نقدی'):selectField('type','اثر اصلاح بر حساب ما',[{value:'credit',label:'کاهش طلب ما یا افزایش بدهی ما'},{value:'debit',label:'افزایش طلب ما یا کاهش بدهی ما'}],a.type||'credit')}
+      ${paid?selectField('method','روش پرداخت',['نقدی','کارت‌به‌کارت','واریز بانکی','چک'].map(value=>({value,label:value})),a.method||'نقدی'):selectField('type','اثر اصلاح بر حساب ما',[{value:'credit',label:'کاهش طلب ما یا افزایش بدهی ما'},{value:'debit',label:'افزایش طلب ما یا کاهش بدهی ما'}],a.type||'credit')}
+      ${paid?checkFields(a):''}
       ${field('amount',paid?'مبلغ پرداخت':'مبلغ اصلاح',a.amount||'','number',{required:true,min:0.000001})}
       ${field('reason',paid?'شرح پرداخت':'دلیل اصلاح',a.reason||(paid?'پرداخت وجه':''),'text',{span:true,required:true})}
       <div class="field span-2"><label>توضیحات</label><textarea name="note">${escapeHtml(a.note||'')}</textarea></div></div>
@@ -1190,12 +1438,12 @@
 
   function viewInvoice(invoiceId){
     const ws=activeWs(),i=invoiceById(invoiceId);if(!i)return;const c=customerById(i.customerId),paid=invoiceAllocated(i.id),p=ws.invoiceProfile||{};
-    const checkPaid=sum(ws.payments.filter(pay=>pay.method==='چک').map(pay=>(pay.allocations||[]).filter(a=>a.invoiceId===i.id).reduce((s,a)=>s+Number(a.amount||0),0)));
+    const checkPaid=purchase(i)?sum(ws.adjustments.filter(a=>a.settlementId===i.id&&a.method==='چک').map(a=>a.amount)):sum(ws.payments.filter(pay=>pay.method==='چک').map(pay=>(pay.allocations||[]).filter(a=>a.invoiceId===i.id).reduce((s,a)=>s+Number(a.amount||0),0)));
     const logo=p.logo&&String(p.logo).startsWith('data:image/')?`<img src="${p.logo}" alt="لوگو" style="max-height:76px;max-width:140px;object-fit:contain">`:'';
     const stamp=p.stamp&&String(p.stamp).startsWith('data:image/')?`<img src="${p.stamp}" alt="مهر فروشگاه" style="max-width:130px;max-height:100px;object-fit:contain">`:'';
     const sellerSignature=p.sellerSignature&&String(p.sellerSignature).startsWith('data:image/')?`<img src="${p.sellerSignature}" alt="مهر و امضای فروشنده" style="max-width:145px;max-height:90px;object-fit:contain">`:'';
     const storeName=p.storeName||ws.name;
-    modal(`فاکتور ${escapeHtml(i.number)}`,`<div id="print-invoice" class="print-sheet"><div class="invoice-print-head">${logo}<div><h2 style="margin:0">${escapeHtml(storeName)}</h2>${p.address?`<div class="small">${escapeHtml(p.address)}</div>`:''}<div class="small">فاکتور فروش</div></div></div><div class="row" style="justify-content:space-between"><span>شماره: ${escapeHtml(i.number)}</span><span>تاریخ: ${dateFa(i.date)}${i.time?' · ساعت '+escapeHtml(i.time):''}</span></div><hr class="section-sep"><div><b>طرف حساب:</b> ${escapeHtml(c?.name||'طرف حساب حذف‌شده')}${c?.phone?' · '+escapeHtml(c.phone):''}</div>${c?.address?`<div class="small">${escapeHtml(c.address)}</div>`:''}<div class="table-wrap" style="margin-top:12px"><table style="min-width:0"><thead><tr><th>ردیف</th><th>شرح کالا</th><th>تعداد</th><th>قیمت واحد</th><th>جمع</th></tr></thead><tbody>${i.items.map((it,n)=>`<tr><td>${fmt(n+1)}</td><td>${escapeHtml(it.name)}</td><td>${fmt(it.qty)} ${escapeHtml(it.unit||'')}</td><td>${money(it.price,ws)}</td><td>${money(it.lineTotal,ws)}</td></tr>`).join('')}</tbody></table></div><div style="margin-top:14px;max-width:300px;margin-right:auto"><div class="list-row"><span>جمع اقلام</span><b>${money(i.subtotal,ws)}</b></div><div class="list-row"><span>تخفیف</span><b>${money(i.discount,ws)}</b></div><div class="list-row"><b>مبلغ نهایی</b><b>${money(i.total,ws)}</b></div><div class="list-row"><span>مبلغ دریافتی بابت این فاکتور</span><span><b>${money(paid,ws)}</b><small class="small"> (از این مبلغ ${money(checkPaid,ws)} بابت چک است)</small></span></div><div class="list-row"><b>ماندهٔ این فاکتور</b><b>${money(invoiceRemaining(i),ws)}</b></div></div>${i.notes?`<p class="small">توضیحات: ${escapeHtml(i.notes)}</p>`:''}<div class="invoice-print-footer"><div><b>اطلاعات پرداخت</b><div class="small">${escapeHtml(p.paymentInfo||'')}</div></div><div class="invoice-sign-area">${p.sellerStamp?`<div>${escapeHtml(p.sellerStamp)}</div>`:''}${sellerSignature}${stamp}</div></div></div><div class="modal-actions no-print"><button class="btn" data-action="print-invoice">چاپ / ذخیره PDF</button><button class="btn secondary" data-action="share-invoice" data-id="${i.id}">اشتراک‌گذاری</button><button class="btn secondary" data-action="edit-invoice" data-id="${i.id}">ویرایش</button><button class="btn outline" data-action="close-modal">بستن</button></div><div class="actions no-print" style="margin-top:9px"><button class="btn danger small-btn" data-action="delete-invoice" data-id="${i.id}">حذف فاکتور</button></div>`);
+    modal(`${invoiceTitle(i)} ${escapeHtml(i.number)}`,`<div id="print-invoice" class="print-sheet"><div class="invoice-print-head">${logo}<div><h2 style="margin:0">${escapeHtml(storeName)}</h2>${p.address?`<div class="small">${escapeHtml(p.address)}</div>`:''}<div class="small">${invoiceTitle(i)}</div></div></div><div class="row" style="justify-content:space-between"><span>شماره: ${escapeHtml(i.number)}</span><span>تاریخ: ${dateFa(i.date)}${i.time?' · ساعت '+escapeHtml(i.time):''}</span></div><hr class="section-sep"><div><b>طرف حساب:</b> ${escapeHtml(c?.name||'طرف حساب حذف‌شده')}${c?.phone?' · '+escapeHtml(c.phone):''}</div>${c?.address?`<div class="small">${escapeHtml(c.address)}</div>`:''}<div class="table-wrap" style="margin-top:12px"><table style="min-width:0"><thead><tr><th>ردیف</th><th>شرح کالا</th><th>تعداد</th><th>قیمت واحد</th><th>جمع</th></tr></thead><tbody>${i.items.map((it,n)=>`<tr><td>${fmt(n+1)}</td><td>${escapeHtml(it.name)}</td><td>${fmt(it.qty)} ${escapeHtml(it.unit||'')}</td><td>${money(it.price,ws)}</td><td>${money(it.lineTotal,ws)}</td></tr>`).join('')}</tbody></table></div><div style="margin-top:14px;max-width:300px;margin-right:auto"><div class="list-row"><span>جمع اقلام</span><b>${money(i.subtotal,ws)}</b></div><div class="list-row"><span>تخفیف</span><b>${money(i.discount,ws)}</b></div><div class="list-row"><b>مبلغ نهایی</b><b>${money(i.total,ws)}</b></div><div class="list-row"><span>مبلغ ${purchase(i)?'پرداختی':'دریافتی'} بابت این فاکتور</span><span><b>${money(paid,ws)}</b><small class="small"> (از این مبلغ ${money(checkPaid,ws)} بابت چک است)</small></span></div><div class="list-row"><b>ماندهٔ این فاکتور</b><b>${money(invoiceRemaining(i),ws)}</b></div></div>${i.notes?`<p class="small">توضیحات: ${escapeHtml(i.notes)}</p>`:''}${invoiceSummary(i).map(s=>`<p class="invoice-summary">${escapeHtml(s)}</p>`).join('')}<div class="invoice-print-footer"><div><b>اطلاعات پرداخت</b><div class="small">${purchase(i)?'':escapeHtml(p.paymentInfo||'')}</div></div><div class="invoice-sign-area">${!purchase(i)&&p.sellerStamp?`<div>${escapeHtml(p.sellerStamp)}</div>`:''}${purchase(i)?'':sellerSignature+stamp}</div></div></div><div class="modal-actions no-print"><button class="btn" data-action="print-invoice">چاپ / ذخیره PDF</button><button class="btn secondary" data-action="share-invoice" data-id="${i.id}">اشتراک‌گذاری</button>${purchase(i)&&invoiceRemaining(i)>0?`<button class="btn" data-action="pay-purchase" data-id="${i.id}">ثبت پرداخت بابت خرید</button>`:''}<button class="btn secondary" data-action="edit-invoice" data-id="${i.id}">ویرایش</button><button class="btn outline" data-action="close-modal">بستن</button></div><div class="actions no-print" style="margin-top:9px"><button class="btn danger small-btn" data-action="delete-invoice" data-id="${i.id}">حذف فاکتور</button></div>`);
   }
   function printInvoice(){const el=$('#print-invoice');if(!el)return;const w=window.open('','_blank','width=800,height=900');if(!w){toast('اجازه بازشدن پنجره چاپ داده نشد.');return;}w.document.write(`<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><title>چاپ فاکتور</title><style>body{font-family:Tahoma,Arial;padding:25px;color:#172521;line-height:1.8}table{border-collapse:collapse;width:100%;font-size:12px}td,th{border:1px solid #ddd;padding:8px;text-align:right}h2{font-size:20px}.list-row{display:flex;justify-content:space-between;border-bottom:1px solid #ddd;padding:5px 0}.small{font-size:11px}</style></head><body>${el.innerHTML}</body></html>`);w.document.close();w.focus();setTimeout(()=>w.print(),300);}
   async function shareText(title,text){
@@ -1206,7 +1454,7 @@
   function shareInvoice(invoiceId){
     const ws=activeWs(),invoice=invoiceById(invoiceId);if(!invoice)return;
     const customer=customerById(invoice.customerId)?.name||'طرف حساب حذف‌شده';
-    const lines=[`فاکتور فروش ${invoice.number}`,`تاریخ: ${dateFa(invoice.date)}${invoice.time?` - ${invoice.time}`:''}`,`طرف حساب: ${customer}`,'',...(invoice.items||[]).map(item=>`${item.name}: ${fmt(item.qty)} ${item.unit||''} × ${money(item.price,ws)} = ${money(item.lineTotal,ws)}`),'',`جمع نهایی: ${money(invoice.total,ws)}`,`مبلغ دریافتی بابت این فاکتور: ${money(invoiceAllocated(invoice.id),ws)}`,`ماندهٔ این فاکتور: ${money(invoiceRemaining(invoice),ws)}`];
+    const lines=[`${invoiceTitle(invoice)} ${invoice.number}`,`تاریخ: ${dateFa(invoice.date)}${invoice.time?` - ${invoice.time}`:''}`,`طرف حساب: ${customer}`,'',...(invoice.items||[]).map(item=>`${item.name}: ${fmt(item.qty)} ${item.unit||''} × ${money(item.price,ws)} = ${money(item.lineTotal,ws)}`),'',`جمع نهایی: ${money(invoice.total,ws)}`,`مبلغ ${purchase(invoice)?'پرداختی':'دریافتی'} بابت این فاکتور: ${money(invoiceAllocated(invoice.id),ws)}`,`ماندهٔ این فاکتور: ${money(invoiceRemaining(invoice),ws)}`,...invoiceSummary(invoice)];
     if(invoice.notes)lines.push(`توضیحات: ${invoice.notes}`);shareText(`فاکتور ${invoice.number}`,lines.join('\n'));
   }
   function shareReport(){const content=$('#main')?.innerText?.trim();if(content)shareText('گزارش دفتر حساب',content.slice(0,12000));}
@@ -1231,16 +1479,17 @@
       sheets.push({name:'حساب‌های داخلی',rows:[['حساب','مبلغ اولیه','مبلغ فعلی'],...ws.books.map(x=>[x.name,x.opening,(ws.transfers||[]).reduce((n,t)=>n+(t.from===x.id?-t.amount:t.to===x.id?t.amount:0),x.opening)])]});
       sheets.push({name:'انتقال‌های داخلی',rows:[['تاریخ','مبدأ','مقصد','مبلغ'],...(ws.transfers||[]).map(t=>[dateFa(t.date),bookName(t.from),bookName(t.to),t.amount])]});
     }
-    sheets.push({name:'طرف حساب‌ها',rows:[['نام','نوع','شماره تماس','آدرس','مانده اول دوره','ماهیت مانده','توضیحات'],...ws.customers.map(c=>[c.name,c.kind==='store'?'فروشگاه':'شخص',c.phone||'',c.address||'',Number(c.openingBalance||0),c.openingType==='credit'?'بستانکار':'بدهکار',c.notes||''])]});
+    sheets.push({name:'طرف حساب‌ها',rows:[['نام','نوع','شماره تماس','آدرس','مانده حساب از ابتدا','ماهیت مانده','توضیحات'],...ws.customers.map(c=>[c.name,c.kind==='store'?'فروشگاه':'شخص',c.phone||'',c.address||'',Number(c.openingBalance||0),c.openingType==='credit'?'بستانکار':'بدهکار',c.notes||''])]});
     sheets.push({name:'کالاها',rows:[['نام کالا','کد','دسته','زیردسته','واحد پایه','واحدهای تبدیل','قیمت فروش پایه','قیمت خرید پایه','موجودی فعلی به واحد پایه','توضیحات'],...ws.products.map(p=>[p.name,p.sku||'',p.category||'',p.subcategory||'',p.baseUnit||p.unit||'',productUnits(p).map(u=>`${u.name} = ${u.factor} ${p.baseUnit||p.unit||''}`).join('؛ '),Number(p.price||0),Number(p.costPrice||0),productStock(ws,p.id),p.notes||''])]});
-    sheets.push({name:'فاکتورها',rows:[['شماره فاکتور','تاریخ','طرف حساب','جمع اقلام','تخفیف','مبلغ نهایی','مبلغ دریافتی بابت این فاکتور','ماندهٔ این فاکتور','توضیحات'],...ws.invoices.map(i=>[i.number,dateFa(i.date),customerById(i.customerId)?.name||'طرف حساب حذف‌شده',Number(i.subtotal||0),Number(i.discount||0),Number(i.total||0),invoiceAllocated(i.id),invoiceRemaining(i),i.notes||''])]});
-    sheets.push({name:'ریز اقلام',rows:[['شماره فاکتور','تاریخ','طرف حساب','نام کالا','دسته','تعداد','واحد','قیمت واحد','جمع'],...ws.invoices.flatMap(i=>i.items.map(it=>[i.number,dateFa(i.date),customerById(i.customerId)?.name||'',it.name,it.category||'',Number(it.qty||0),it.unit||'',Number(it.price||0),Number(it.lineTotal||0)]))]});
+    sheets.push({name:'فاکتورها',rows:[['نوع','شماره فاکتور','تاریخ','طرف حساب','جمع اقلام','تخفیف','مبلغ نهایی','مبلغ دریافت یا پرداخت شده','ماندهٔ این فاکتور','توضیحات'],...ws.invoices.map(i=>[invoiceTitle(i),i.number,dateFa(i.date),customerById(i.customerId)?.name||'طرف حساب حذف‌شده',Number(i.subtotal||0),Number(i.discount||0),Number(i.total||0),invoiceAllocated(i.id),invoiceRemaining(i),i.notes||''])]});
+    sheets.push({name:'ریز اقلام',rows:[['نوع','شماره فاکتور','تاریخ','طرف حساب','نام کالا','دسته','تعداد','واحد','قیمت واحد','جمع'],...ws.invoices.flatMap(i=>i.items.map(it=>[invoiceTitle(i),i.number,dateFa(i.date),customerById(i.customerId)?.name||'',it.name,it.category||'',Number(it.qty||0),it.unit||'',Number(it.price||0),Number(it.lineTotal||0)]))]});
     sheets.push({name:'دریافت‌ها',rows:[['تاریخ','طرف حساب','مبلغ','روش','سررسید چک','شماره پیگیری','فاکتور تخصیص‌یافته','مبلغ تخصیص','توضیحات'],...ws.payments.flatMap(p=>{const alloc=p.allocations||[];return alloc.length?alloc.map(a=>[dateFa(p.date),customerById(p.customerId)?.name||'',Number(p.amount||0),p.method||'',p.dueDate?dateFa(p.dueDate):'',p.reference||'',invoiceById(a.invoiceId)?.number||'',Number(a.amount||0),p.note||'']):[[dateFa(p.date),customerById(p.customerId)?.name||'',Number(p.amount||0),p.method||'',p.dueDate?dateFa(p.dueDate):'',p.reference||'','',0,p.note||'']];})]});
-    sheets.push({name:'هزینه‌ها',rows:[['تاریخ','شرح','دسته','مبلغ','روش پرداخت','سررسید چک','توضیحات'],...ws.expenses.map(e=>[dateFa(e.date),e.title,e.category||'',Number(e.amount||0),e.method||'',e.dueDate?dateFa(e.dueDate):'',e.note||''])]});
+    sheets.push({name:'هزینه‌ها',rows:[['تاریخ','شرح','دسته','مبلغ','روش پرداخت','سررسید چک','توضیحات'],...[...ws.expenses,...purchaseExpenses(ws)].map(e=>[dateFa(e.date),e.title,e.category||'',Number(e.amount||0),e.method||'',e.dueDate?dateFa(e.dueDate):'',e.note||''])]});
+    sheets.push({name:'موعد تسویه',rows:[['نوع','عنوان','مبلغ','تاریخ','ساعت','یادآوری'],...dueRows().map(x=>[x.side==='payables'?'بدهی':'طلب',x.name,x.amount,dateFa(x.day),x.time,x.source.muted?'خاموش':'روشن'])]});
     sheets.push({name:'موجودی فعلی',rows:[['نام کالا','موجودی قابل نمایش','تعداد کل به واحد پایه','واحد پایه'],...ws.products.filter(p=>!p.service).map(p=>[p.name,stockBreakdown(p,productStock(ws,p.id)),productStock(ws,p.id),p.baseUnit||p.unit||''])]});
     sheets.push({name:'گردش انبار',rows:[['تاریخ','کالا','نوع','تعداد وارد/خارج','واحد ثبت','ضریب تبدیل','مقدار معادل','واحد شمارش','توضیحات'],...(ws.stockMovements||[]).map(m=>[dateFa(m.date),productById(m.productId)?.name||'کالای حذف‌شده',m.type==='in'?'ورود':'خروج',Number(m.qty||0),m.unit||'',Number(m.unitFactor||1),Number(m.baseQty||0),productById(m.productId)?.baseUnit||'',m.note||''])]});
     sheets.push({name:'اصلاح مانده و پرداخت',rows:[['تاریخ','طرف حساب','نوع','مبلغ','شرح','توضیحات'],...ws.adjustments.map(a=>[dateFa(a.date),customerById(a.customerId)?.name||'',a.kind==='payout'?'پرداخت · '+a.method:a.type==='credit'?'افزایش بستانکاری':'افزایش بدهی',Number(a.amount||0),a.reason||'',a.note||''])]});
-    for(const sheet of sheets)sheet.rows[0]=sheet.rows[0].map(h=>/مبلغ|قیمت|مانده اول دوره|جمع|تخفیف|مانده.*فاکتور|تخصیص‌یافته/.test(h)&&!h.includes('ماهیت')?h+' ('+ws.currency+')':h);
+    for(const sheet of sheets)sheet.rows[0]=sheet.rows[0].map(h=>/مبلغ|قیمت|مانده حساب از ابتدا|جمع|تخفیف|مانده.*فاکتور|تخصیص‌یافته/.test(h)&&!h.includes('ماهیت')?h+' ('+ws.currency+')':h);
     const files=[];files.push({name:'[Content_Types].xml',content:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${sheets.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`});
     files.push({name:'_rels/.rels',content:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`});
     files.push({name:'xl/workbook.xml',content:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets.map((s,i)=>`<sheet name="${xlsxEscape(s.name)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')}</sheets></workbook>`});
@@ -1305,6 +1554,21 @@
   async function handleAction(action,el){
     const ws=activeWs(),targetId=el?.dataset.id;
     switch(action){
+      case 'go-purchases':invoiceStart=invoiceEnd='';setPage('purchases');break;
+      case 'add-purchase':openInvoiceForm(null,el.dataset.customer||'',true);break;
+      case 'go-receivables':setPage('receivables');break;
+      case 'go-payables':setPage('payables');break;
+      case 'add-due':if(!ws.customers.length){toast('ابتدا یک طرف حساب تعریف کنید.');openCustomerForm();break}openDue();break;
+      case 'settle-due':startSettlement(dueRows().find(x=>x.source.id===targetId)?.source,page==='payables');break;
+      case 'pay-purchase':startSettlement(invoiceById(targetId),true);break;
+      case 'open-check':{
+        const x=dueRows().find(x=>x.source.id===targetId)?.source;if(!x)break;
+        if(ws.payments.includes(x))openPaymentForm(x);else if(ws.expenses.includes(x))openExpenseForm(x);else openAdjustmentForm('',x);break;
+      }
+      case 'check-clear':{
+        const check=dueRows().find(x=>x.source.id===targetId&&x.kind==='check')?.source;
+        if(check){check.cleared=!check.cleared;saveAndRender()}break;
+      }
       case 'assistant':await assistantView(el.dataset.view||'chat');break;
       case 'go-back':goBack();break;
       case 'open-calendar':openJalaliCalendar(el.dataset.dateId);break;
@@ -1345,7 +1609,7 @@
       case 'edit-customer':openCustomerForm(customerById(targetId));break;
       case 'view-customer':selectedCustomerId=targetId;closeModal();setPage('customer-detail');break;
       case 'back-customers':setPage('dashboard');homeTab='counterparties';render();break;
-      case 'delete-customer':{const c=customerById(targetId);if(!c)break;const linkedInvoices=ws.invoices.filter(i=>i.customerId===targetId).map(i=>i.id);if(confirm(`طرف حساب «${c.name}» همراه با تمام فاکتورها، دریافت‌ها، پرداخت‌ها و اصلاح‌حساب‌هایش حذف شود؟ این کار گزارش‌های مالی و موجودی حاصل از فاکتورها را تغییر می‌دهد و بازگردانی ندارد.`)){ws.invoices=ws.invoices.filter(i=>i.customerId!==targetId);ws.payments=ws.payments.filter(p=>p.customerId!==targetId);ws.payments.forEach(p=>p.allocations=(p.allocations||[]).filter(a=>!linkedInvoices.includes(a.invoiceId)));ws.adjustments=ws.adjustments.filter(a=>a.customerId!==targetId);ws.customers=ws.customers.filter(x=>x.id!==targetId);selectedCustomerId=null;saveAndRender();toast('طرف حساب و سوابق وابسته حذف شدند.');}break;}
+      case 'delete-customer':{const c=customerById(targetId);if(!c)break;if(!safeRemoval(ws.invoices.filter(i=>i.customerId===targetId)))break;const linkedInvoices=ws.invoices.filter(i=>i.customerId===targetId).map(i=>i.id);if(confirm(`طرف حساب «${c.name}» همراه با تمام فاکتورها، دریافت‌ها، پرداخت‌ها و اصلاح‌حساب‌هایش حذف شود؟ این کار گزارش‌های مالی و موجودی حاصل از فاکتورها را تغییر می‌دهد و بازگردانی ندارد.`)){ws.invoices=ws.invoices.filter(i=>i.customerId!==targetId);ws.payments=ws.payments.filter(p=>p.customerId!==targetId);ws.payments.forEach(p=>p.allocations=(p.allocations||[]).filter(a=>!linkedInvoices.includes(a.invoiceId)));ws.adjustments=ws.adjustments.filter(a=>a.customerId!==targetId);ws.customers=ws.customers.filter(x=>x.id!==targetId);selectedCustomerId=null;saveAndRender();toast('طرف حساب و سوابق وابسته حذف شدند.');}break;}
       case 'delete-product':{const p=productById(targetId);if(!p)break;const hasHistory=(ws.stockMovements||[]).some(m=>m.productId===targetId)||(ws.invoices||[]).some(i=>(i.items||[]).some(item=>item.productId===targetId));if(hasHistory){if(confirm(`«${p.name}» سابقهٔ انبار یا فاکتور دارد. برای حفظ گزارش‌ها از فهرست فعال بایگانی شود؟ سابقه و امکان ویرایش فاکتورهای قبلی حفظ می‌شود.`)){p.archived=true;saveAndRender();toast('کالا بایگانی شد؛ سوابق مالی حفظ شدند.');}}else if(confirm(`کالای «${p.name}» حذف شود؟ این کار قابل بازگردانی نیست.`)){ws.products=ws.products.filter(x=>x.id!==targetId);saveAndRender();toast('کالا حذف شد.');}break;}
       case 'add-product':openProductForm();break;
       case 'add-stock':openStockForm(targetId||'');break;
@@ -1356,14 +1620,14 @@
       case 'add-invoice':openInvoiceForm(null,el?.dataset.customer||'');break;
       case 'edit-invoice':{const i=invoiceById(targetId);closeModal();openInvoiceForm(i);break;}
       case 'view-invoice':viewInvoice(targetId);break;
-      case 'delete-invoice':if(confirm('این فاکتور حذف شود؟ پرداخت‌های مرتبط باقی می‌مانند اما تخصیص آن‌ها به این فاکتور حذف می‌شود.')){ws.invoices=ws.invoices.filter(i=>i.id!==targetId);ws.payments.forEach(p=>p.allocations=(p.allocations||[]).filter(a=>a.invoiceId!==targetId));saveAndRender();closeModal();toast('فاکتور حذف شد.');}break;
+      case 'delete-invoice':if(!safeRemoval([invoiceById(targetId)]))break;if(confirm('این فاکتور حذف شود؟ پرداخت‌های مرتبط باقی می‌مانند اما تخصیص آن‌ها به این فاکتور حذف می‌شود.')){ws.invoices=ws.invoices.filter(i=>i.id!==targetId);ws.payments.forEach(p=>p.allocations=(p.allocations||[]).filter(a=>a.invoiceId!==targetId));saveAndRender();closeModal();toast('فاکتور حذف شد.');}break;
       case 'print-invoice':printInvoice();break;
       case 'share-invoice':shareInvoice(targetId);break;
       case 'add-payment':openPaymentForm(null,el?.dataset.customer||'');break;
       case 'edit-payment':openPaymentForm(ws.payments.find(p=>p.id===targetId));break;
       case 'delete-payment':if(confirm('این دریافت حذف شود؟')){ws.payments=ws.payments.filter(p=>p.id!==targetId);saveAndRender();toast('دریافت حذف شد.');}break;
       case 'edit-adjustment':openAdjustmentForm('',ws.adjustments.find(a=>a.id===targetId));break;
-      case 'delete-adjustment':if(confirm(ws.adjustments.find(x=>x.id===targetId)?.kind==='payout'?'این پرداخت حذف شود؟':'این اصلاح مانده حذف شود؟')){ws.adjustments=ws.adjustments.filter(a=>a.id!==targetId);saveAndRender();toast('رکورد حذف شد.');}break;
+      case 'delete-adjustment':if(linkedPaid(targetId)){toast('ابتدا تسویه مرتبط را بررسی و حذف کنید.');break}if(confirm(ws.adjustments.find(x=>x.id===targetId)?.kind==='payout'?'این پرداخت حذف شود؟':'این اصلاح مانده حذف شود؟')){ws.adjustments=ws.adjustments.filter(a=>a.id!==targetId);saveAndRender();toast('رکورد حذف شد.');}break;
       case 'add-expense':openExpenseForm();break;
       case 'edit-expense':openExpenseForm(ws.expenses.find(e=>e.id===targetId));break;
       case 'delete-expense':if(confirm('این هزینه حذف شود؟')){ws.expenses=ws.expenses.filter(e=>e.id!==targetId);saveAndRender();toast('هزینه حذف شد.');}break;
@@ -1593,7 +1857,8 @@
   async function submitForm(form){
     for(const input of $$('[data-decimal]',form))if(!validateNumber(input)){input.reportValidity();return}
     if(!sessionAllowedForCurrentTab()){toast('دسترسی برنامه فعال نیست؛ اطلاعات ذخیره نشد.');return;}
-    const submitEpoch=syncEpoch,ws=activeWs(),fd=new FormData(form),v=Object.fromEntries(fd.entries());
+    const submitEpoch=syncEpoch,ws=activeWs(),fd=new FormData(form),v=Object.fromEntries(fd.entries());for(const x of $$('[data-decimal][name]',form))v[x.name]=x.value.replace(/[٬,]/g,'');
+    if(form.id==='due-form')return saveDue(v,ws);
     if(form.id==='customer-form'){
       const openingDate=parseDateOrNotify(v.openingDate);if(!openingDate)return;const obj={id:modalMode.id||id(),openingDate,openingTime:v.openingTime||'00:00',name:v.name.trim(),kind:v.kind,phone:v.phone.trim(),address:v.address.trim(),openingBalance:num(v.openingBalance),openingType:v.openingType,notes:v.notes.trim(),createdAt:modalMode.id?(customerById(modalMode.id)?.createdAt||today()):today()};
       if(!obj.name)return toast("نام طرف حساب را وارد کنید.");if(modalMode.id)ws.customers=ws.customers.map(c=>c.id===obj.id?obj:c);else ws.customers.push(obj);const returnToInvoice=!!pendingInvoiceModal;closeModal();saveAndRender();if(returnToInvoice)resumeInvoiceModal(null,obj);toast('اطلاعات طرف حساب ذخیره شد.');
@@ -1627,11 +1892,13 @@
       }
       if(!lines.length){toast('حداقل یک کالای معتبر با تعداد بیشتر از صفر اضافه کنید.');return;}
       const oldInvoice=modalMode.id?invoiceById(modalMode.id):null;const applyStock=!oldInvoice||oldInvoice.stockApplied===true;
-      if(applyStock&&!ws.allowNegativeStock){const totals={};lines.filter(x=>!x.service).forEach(x=>totals[x.productId]=(totals[x.productId]||0)+x.baseQty);for(const [pid,needed] of Object.entries(totals)){const available=productStock(ws,pid,oldInvoice?.id||'');if(available+0.000001<needed){const product=productById(pid);toast(`موجودی «${product?.name||'کالا'}» کافی نیست. موجودی: ${fmt(available)} ${product?.baseUnit||'واحد'}؛ نیاز فاکتور: ${fmt(needed)} ${product?.baseUnit||'واحد'}.`);return;}}}
+      if(!modalMode.purchase&&applyStock&&!ws.allowNegativeStock){const totals={};lines.filter(x=>!x.service).forEach(x=>totals[x.productId]=(totals[x.productId]||0)+x.baseQty);for(const [pid,needed] of Object.entries(totals)){const available=productStock(ws,pid,oldInvoice?.id||'');if(available+0.000001<needed){const product=productById(pid);toast(`موجودی «${product?.name||'کالا'}» کافی نیست. موجودی: ${fmt(available)} ${product?.baseUnit||'واحد'}؛ نیاز فاکتور: ${fmt(needed)} ${product?.baseUnit||'واحد'}.`);return;}}}
       const subtotal=sum(lines.map(x=>x.lineTotal)),discount=num(v.discount);if(discount>subtotal){toast('تخفیف نمی‌تواند از جمع اقلام بیشتر باشد.');return;}
-      if(oldInvoice&&invoiceAllocated(oldInvoice.id)>0&&(oldInvoice.customerId!==v.customerId||invoiceAllocated(oldInvoice.id)>subtotal-discount))return toast('ابتدا دریافت‌های مرتبط با این فاکتور را بررسی و اصلاح کنید.');
+      if(oldInvoice&&invoiceAllocated(oldInvoice.id)>0&&(oldInvoice.customerId!==v.customerId||invoiceAllocated(oldInvoice.id)>subtotal-discount))return toast('ابتدا دریافت‌ها یا پرداخت‌های مرتبط با این فاکتور را بررسی و اصلاح کنید.');
       const duplicate=ws.invoices.some(i=>i.number===v.number.trim()&&i.id!==modalMode.id);if(duplicate){toast('این شماره فاکتور قبلاً استفاده شده است.');return;}
-      const obj={id:modalMode.id||id(),number:v.number.trim(),customerId:v.customerId,date:v.date,time:v.time||currentTime(),items:lines,stockApplied:applyStock,subtotal,discount,total:subtotal-discount,notes:v.notes.trim(),createdAt:modalMode.id?(invoiceById(modalMode.id)?.createdAt||today()):new Date().toISOString()};
+      const obj={kind:modalMode.purchase?'purchase':'sale',id:modalMode.id||id(),number:v.number.trim(),customerId:v.customerId,date:v.date,time:v.time||currentTime(),items:lines,stockApplied:applyStock,subtotal,discount,total:subtotal-discount,notes:v.notes.trim(),createdAt:modalMode.id?(invoiceById(modalMode.id)?.createdAt||today()):new Date().toISOString()};
+      if(!setDeadline(obj,v,oldInvoice))return;
+      if(oldInvoice&&purchase(oldInvoice)&&!safeRemoval([oldInvoice],obj))return;
       if(modalMode.id)ws.invoices=ws.invoices.map(i=>i.id===obj.id?obj:i);else{ws.invoices.push(obj);ws.nextInvoiceNumber=Math.max(ws.nextInvoiceNumber||1,Number(String(obj.number).match(/(\d+)$/)?.[1]||0)+1);}
       closeModal();saveAndRender();toast('فاکتور ذخیره شد.');
     } else if(form.id==='payment-form'){
@@ -1639,8 +1906,9 @@
       if(!v.customerId){toast('طرف حساب را انتخاب کنید.');return;}const amount=num(v.amount);if(amount<=0){toast('مبلغ باید بیشتر از صفر باشد.');return;}
       recalcPaymentAllocationUI();
       const allocations=$$('[data-invoice-allocation]:checked',form).map(input=>({invoiceId:input.value,amount:num(input.dataset.allocated)})).filter(a=>a.amount>0);
-      if(v.method==='چک'){const dueDate=parseDateOrNotify(v.dueDate||v.date);if(!dueDate)return;v.dueDate=dueDate;}else v.dueDate='';
+      if(v.method!=='چک')v.dueDate='';
       const allocationOrder=paymentAllocationSequence.filter(invoiceId=>allocations.some(a=>a.invoiceId===invoiceId));const obj={id:modalMode.id||id(),customerId:v.customerId,date:v.date,time:v.time||currentTime(),amount,method:v.method,dueDate:v.dueDate,reference:(v.reference||'').trim(),note:(v.note||'').trim(),allocations,allocationOrder};
+      const prior=ws.payments.find(p=>p.id===obj.id);if(!addCheckInfo(obj,v,prior)||!attachSettlement(obj,prior))return;
       if(modalMode.id)ws.payments=ws.payments.map(p=>p.id===obj.id?obj:p);else ws.payments.push(obj);closeModal();saveAndRender();toast('دریافت وجه ثبت شد.');
     } else if(form.id==='stock-form'){
       const stockDate=parseDateOrNotify(v.date);if(!stockDate)return;const product=productById(v.productId);if(!product){toast('کالا را انتخاب کنید.');return;}const qty=num(v.qty);if(qty<=0){toast('تعداد باید بیشتر از صفر باشد.');return;}const unit=productUnits(product).find(u=>u.name===v.unit)||productUnits(product)[0],baseQty=qty*unit.factor;
@@ -1651,11 +1919,11 @@
       ws.stockMovements.push({id:id(),productId:product.id,date:stockDate,time:v.time||currentTime(),type:v.type,qty,unit:unit.name,unitFactor:unit.factor,baseQty,note:v.note.trim(),createdAt:new Date().toISOString()});closeModal();saveAndRender();toast(v.type==='in'?'ورود کالا ثبت شد.':'خروج کالا ثبت شد.');
     } else if(form.id==='expense-form'){
       const expenseDate=parseDateOrNotify(v.date);if(!expenseDate)return;v.date=expenseDate;
-      if(v.method==='چک'){const dueDate=parseDateOrNotify(v.dueDate||v.date);if(!dueDate)return;v.dueDate=dueDate;}else v.dueDate='';
-      const obj={id:modalMode.id||id(),title:v.title.trim(),date:v.date,time:v.time||currentTime(),amount:num(v.amount),category:v.category.trim(),method:v.method,dueDate:v.dueDate,note:v.note.trim()};if(modalMode.id)ws.expenses=ws.expenses.map(e=>e.id===obj.id?obj:e);else ws.expenses.push(obj);closeModal();saveAndRender();toast('هزینه ذخیره شد.');
+      if(v.method!=='چک')v.dueDate='';
+      const obj={id:modalMode.id||id(),title:v.title.trim(),date:v.date,time:v.time||currentTime(),amount:num(v.amount),category:v.category.trim(),method:v.method,dueDate:v.dueDate,note:v.note.trim()};if(!addCheckInfo(obj,v,ws.expenses.find(x=>x.id===obj.id)))return;if(modalMode.id)ws.expenses=ws.expenses.map(e=>e.id===obj.id?obj:e);else ws.expenses.push(obj);closeModal();saveAndRender();toast('هزینه ذخیره شد.');
     } else if(form.id==='adjustment-form'){
       const adjustmentDate=parseDateOrNotify(v.date);if(!adjustmentDate)return;v.date=adjustmentDate;
-      if(!v.customerId){toast('طرف حساب را انتخاب کنید.');return;}const paid=modalMode.kind==='payout',editing=!!modalMode.id;if(!v.reason.trim())return toast('شرح را وارد کنید.');const obj={id:modalMode.id||id(),customerId:v.customerId,date:v.date,time:v.time||currentTime(),kind:paid?'payout':'adjustment',method:v.method||'',type:paid?'debit':v.type,amount:num(v.amount),reason:v.reason.trim(),note:v.note.trim()};if(modalMode.id)ws.adjustments=ws.adjustments.map(a=>a.id===obj.id?obj:a);else ws.adjustments.push(obj);closeModal();saveAndRender();toast(editing?'تغییرات ذخیره شد.':paid?'پرداخت ثبت شد.':'مانده اصلاح شد.');
+      if(!v.customerId){toast('طرف حساب را انتخاب کنید.');return;}const paid=modalMode.kind==='payout',editing=!!modalMode.id;if(!v.reason.trim())return toast('شرح را وارد کنید.');const obj={id:modalMode.id||id(),customerId:v.customerId,date:v.date,time:v.time||currentTime(),kind:paid?'payout':'adjustment',method:v.method||'',type:paid?'debit':v.type,amount:num(v.amount),reason:v.reason.trim(),note:v.note.trim()};const prior=ws.adjustments.find(p=>p.id===obj.id);if(!addCheckInfo(obj,v,prior)||!attachSettlement(obj,prior))return;if(modalMode.id)ws.adjustments=ws.adjustments.map(a=>a.id===obj.id?obj:a);else ws.adjustments.push(obj);closeModal();saveAndRender();toast(editing?'تغییرات ذخیره شد.':paid?'پرداخت ثبت شد.':'مانده اصلاح شد.');
     } else if(form.id==='workspace-form'){
       const nw=newWorkspace(v.name.trim());nw.currency=v.currency;data.workspaces.push(nw);data.activeWorkspaceId=nw.id;page='dashboard';closeModal();await dbSave();if(submitEpoch!==syncEpoch||!accessGranted||!data)return;render();toast('کسب‌وکار جدید ساخته شد.');
     } else if(form.id==='category-form'){
@@ -1680,6 +1948,8 @@
   }
   function handleInput(event){
     const target=event.target;
+    if(target.name==='withDeadline')$('.deadline-dates').hidden=!target.checked;
+    if(target.name==='method'&&target.closest('#adjustment-form'))toggleCheckDueDate('#adjustment-form');
 
     if(target.id==='calendar-month'&&calendarState){calendarState={...calendarState,month:Number(target.value)};renderJalaliCalendar();return;}
     if(target.id==='calendar-year'&&calendarState){calendarState={...calendarState,year:Number(target.value)};renderJalaliCalendar();return;}
@@ -1706,14 +1976,14 @@
     if(target.name==='method'&&target.closest('#payment-form'))toggleCheckDueDate('#payment-form');
     if(target.name==='method'&&target.closest('#expense-form'))toggleCheckDueDate('#expense-form');
     if(target.name==='date'&&(target.closest('#payment-form')||target.closest('#expense-form')))toggleCheckDueDate(target.closest('form').id==='payment-form'?'#payment-form':'#expense-form');
-    if(target.matches('.line-product')){const product=productById(target.value);const line=target.closest('[data-line]');if(line){const unit=$('.line-unit',line);unit.innerHTML=product?productUnits(product).map(u=>`<option value="${escapeHtml(u.name)}">${escapeHtml(u.name)}${u.factor>1?` (هر ${escapeHtml(u.name)} ${fmt(u.factor)} ${escapeHtml(product.baseUnit||'')})`:''}</option>`).join(''):'';$('.line-price',line).value=product?product.price:0;}recalcInvoiceModal();}
-    if(target.matches('.line-unit')){const line=target.closest('[data-line]'),product=productById($('.line-product',line).value),unit=productUnits(product).find(u=>u.name===target.value);if(product&&unit)$('.line-price',line).value=Number(product.price||0)*unit.factor;recalcInvoiceModal();}
+    if(target.matches('.line-product')){const product=productById(target.value);const line=target.closest('[data-line]');if(line){const unit=$('.line-unit',line);unit.innerHTML=product?productUnits(product).map(u=>`<option value="${escapeHtml(u.name)}">${escapeHtml(u.name)}${u.factor>1?` (هر ${escapeHtml(u.name)} ${fmt(u.factor)} ${escapeHtml(product.baseUnit||'')})`:''}</option>`).join(''):'';$('.line-price',line).value=product?invoicePrice(product):0;}recalcInvoiceModal();}
+    if(target.matches('.line-unit')){const line=target.closest('[data-line]'),product=productById($('.line-product',line).value),unit=productUnits(product).find(u=>u.name===target.value);if(product&&unit)$('.line-price',line).value=Number(invoicePrice(product)||0)*unit.factor;recalcInvoiceModal();}
     if(target.matches('select[name="productId"]')&&target.closest('#stock-form'))updateStockUnitOptions();
 
 
     if(target.name==='customerId'&&target.closest('#payment-form')){paymentAllocationSequence=[];const area=$('#payment-invoice-area');if(area){area.innerHTML=paymentInvoiceSelectionHtml(target.value,modalMode?.id?activeWs().payments.find(p=>p.id===modalMode.id):null);recalcPaymentAllocationUI();}}
   }
-  function wsAvailableInvoices(customerId){return activeWs().invoices.filter(i=>i.customerId===customerId&&invoiceRemaining(i)>0);}
+  function wsAvailableInvoices(customerId){return activeWs().invoices.filter(i=>!purchase(i)&&i.customerId===customerId&&invoiceRemaining(i)>0);}
 
   document.addEventListener('click',event=>{
     if(!phraseEditMode||event.target.closest('.phrase-edit-toolbar')||event.target.closest('#modal-root'))return;
@@ -1723,9 +1993,10 @@
     phraseEditorForm(element);
   },true);
   document.addEventListener('click',handleClick);
-  document.addEventListener('submit',event=>{const f=event.target;if(f.matches('form')&&['customer-form','product-form','invoice-form','payment-form','expense-form','adjustment-form','workspace-form','category-form','stock-form'].includes(f.id)){event.preventDefault();if(!sessionAllowedForCurrentTab()){toast('نشست این حساب پایان یافته است؛ عملیات ذخیره نشد.');return;}submitForm(f).catch(err=>{console.error(err);toast('ذخیره اطلاعات با خطا روبه‌رو شد.');});}});
+  document.addEventListener('submit',event=>{const f=event.target;if(f.matches('form')&&['due-form','customer-form','product-form','invoice-form','payment-form','expense-form','adjustment-form','workspace-form','category-form','stock-form'].includes(f.id)){event.preventDefault();if(!sessionAllowedForCurrentTab()){toast('نشست این حساب پایان یافته است؛ عملیات ذخیره نشد.');return;}submitForm(f).catch(err=>{console.error(err);toast('ذخیره اطلاعات با خطا روبه‌رو شد.');});}});
   document.addEventListener('input',event=>{if((event.target.closest('#app')||event.target.closest('#modal-root'))&&!sessionAllowedForCurrentTab())return;handleInput(event);});
   document.addEventListener('change',event=>{if((event.target.closest('#app')||event.target.closest('#modal-root'))&&!sessionAllowedForCurrentTab())return;handleInput(event);});
+  document.addEventListener('change',e=>{if(e.target.matches('.line-unit,.line-product'))refreshHints()});
   $('#back-page').addEventListener('click',()=>{if(sessionAllowedForCurrentTab())goBack();});
   window.addEventListener('online',()=>{
     reconnectAndRevalidate();
@@ -1748,8 +2019,8 @@
       }).catch(console.error);
     }
   });
-  $$('.nav-item').forEach(b=>b.addEventListener('click',()=>{if(!sessionAllowedForCurrentTab())return;const target=b.dataset.page;if(target==='dashboard'){homeTab='counterparties';setPage('dashboard');return;}setPage(target);}));
-  $('#quick-add').addEventListener('click',()=>{if(!sessionAllowedForCurrentTab())return;modal('ثبت سریع',`<div class="quick-grid"><button class="quick-tile" data-action="assistant">دستیار دفتر حساب</button><button class="quick-tile" data-action="add-invoice"><span class="quick-icon">＋</span><b>فاکتور فروش</b></button><button class="quick-tile" data-action="add-payment"><span class="quick-icon">↙</span><b>دریافت وجه</b></button><button class="quick-tile" data-action="add-customer"><span class="quick-icon">♙</span><b>طرف حساب جدید</b></button><button class="quick-tile" data-action="add-expense"><span class="quick-icon">−</span><b>ثبت هزینه</b></button></div>`);});
+  $$('.nav-item[data-page]').forEach(b=>b.addEventListener('click',()=>{if(!sessionAllowedForCurrentTab())return;const target=b.dataset.page;if(target==='dashboard'){homeTab='counterparties';setPage('dashboard');return;}setPage(target);}));
+  $('#quick-add').addEventListener('click',()=>{if(!sessionAllowedForCurrentTab())return;modal('ثبت سریع',`<div class="quick-grid"><button class="quick-tile" data-action="assistant">دستیار دفتر حساب</button><button class="quick-tile" data-action="add-invoice"><span class="quick-icon">＋</span><b>فاکتور فروش</b></button><button class="quick-tile" data-action="add-payment"><span class="quick-icon">↙</span><b>دریافت وجه</b></button><button class="quick-tile" data-action="add-customer"><span class="quick-icon">♙</span><b>طرف حساب جدید</b></button><button class="quick-tile" data-action="add-expense"><span class="quick-icon">−</span><b>ثبت هزینه</b></button><button class="btn danger small-btn" data-action="add-purchase">ثبت فاکتور خرید کالا</button></div>`);});
   $('#restore-file').addEventListener('change',e=>{const f=e.target.files?.[0];if(f&&sessionAllowedForCurrentTab())restoreBackup(f);e.target.value='';});
 
   initializeCrossTabLogout();

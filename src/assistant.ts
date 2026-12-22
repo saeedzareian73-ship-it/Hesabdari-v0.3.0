@@ -19,7 +19,7 @@ function named(rows:Row[],name:string){const found=rows.filter(x=>x.name===name)
 function validDate(v:string){if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v)||!Number.isFinite(Date.parse(v))||new Date(v).toISOString().slice(0,10)!==v)fail('تاریخ معتبر نیست.');return v}
 function stock(w:Row,p:Row){
  return w.stockMovements.filter((m:Row)=>m.productId===p.id).reduce((s:number,m:Row)=>s+(m.type==='in'?1:-1)*Number(m.baseQty),0)
- - w.invoices.filter((i:Row)=>i.stockApplied).flatMap((i:Row)=>i.items).filter((x:Row)=>x.productId===p.id&&!x.service).reduce((s:number,x:Row)=>s+Number(x.baseQty??x.qty*(x.unitFactor||1)),0)
+ - w.invoices.filter((i:Row)=>i.stockApplied).flatMap((i:Row)=>i.items.map((item:Row)=>({...item,sign:i.kind==='purchase'?-1:1}))).filter((x:Row)=>x.productId===p.id&&!x.service).reduce((s:number,x:Row)=>s+x.sign*Number(x.baseQty??x.qty*(x.unitFactor||1)),0)
 }
 // Only a private working copy is mutated. All steps must validate before the D1 batch.
 export function simulate(original:Row,workspace:string,ops:Row[],rid:string){
@@ -79,7 +79,7 @@ export function simulate(original:Row,workspace:string,ops:Row[],rid:string){
      if(!['expenses','payments','adjustments'].includes(key)||used.has(target))fail('تراکنش قابل تغییر نیست.')
      used.add(target)
      const rows=w[key],row=rows.find((x:Row)=>x.id===target)
-     if(!row||row.allocations?.length||row.method==='چک'||(row.customerId?named(w.customers,name).id!==row.customerId:row.title!==name))fail('تراکنش تغییر کرده یا به چک یا فاکتور متصل است. از صفحهٔ تراکنش اقدام کنید.')
+     if(!row||row.kind==='due'||row.settlementId||row.allocations?.length||row.method==='چک'||(row.customerId?named(w.customers,name).id!==row.customerId:row.title!==name))fail('تراکنش تغییر کرده یا به چک یا فاکتور متصل است. از صفحهٔ تراکنش اقدام کنید.')
      summary=(key==='expenses'?'هزینه ':key==='payments'?'دریافت ':row.kind==='payout'?'پرداخت ':'اصلاح مانده ')+name+' '+row.date+' '+price(row.amount)
      if(kind==='remove'){w[key]=rows.filter((x:Row)=>x.id!==target);summary='حذف '+summary}
      else if(kind==='category'){if(key!=='expenses')fail('فقط هزینه دسته دارد.');row.category=str(o.category);summary+=' در دسته '+row.category}
