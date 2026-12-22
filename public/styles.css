@@ -82,8 +82,6 @@ button[data-action="add-adjustment"]{background:#654a91;color:#fff}
 .filter-line{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:9px 0;font-size:11px}
 .filter-line>label{color:var(--muted);font-weight:700;flex-shrink:0}
 .sort-select{max-width:190px;min-width:125px;min-height:38px;border:1px solid #dce5df;border-radius:10px;padding:6px 9px;background:#fff;color:var(--ink);font-size:11px}
-.date-range-fields{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:9px 0}
-.date-range-fields .date-picker-btn{min-width:39px;padding:6px}
 .list-count{font-size:10px;color:var(--muted);margin:9px 0 3px}
 .counterparty-row{width:100%;display:flex;align-items:center;gap:10px;padding:13px 2px;border:0;border-bottom:1px solid #edf1ee;background:#fff;text-align:right;color:var(--ink)}
 .counterparty-main{min-width:0;flex:1;display:flex;flex-direction:column;gap:3px}
@@ -122,7 +120,7 @@ button[data-action="add-adjustment"]{background:#654a91;color:#fff}
 .invoice-print-footer{display:flex;justify-content:space-between;align-items:flex-end;gap:14px;margin-top:28px;padding-top:12px;border-top:1px solid #ddd}
 .invoice-sign-area{min-width:140px;max-width:45%;text-align:center}
 .setup-reminder{margin-top:10px}
-@media(max-width:430px){.account-status-head{align-items:flex-start}.account-status-value>b{font-size:16px}.date-range-fields{grid-template-columns:1fr}.filter-line{align-items:flex-start}.sort-select{max-width:58%;min-width:112px}.transaction-row{gap:8px}.transaction-end .actions{flex-direction:column;align-items:flex-end}.invoice-allocation-state{max-width:84px}}
+@media(max-width:430px){.account-status-head{align-items:flex-start}.account-status-value>b{font-size:16px}.filter-line{align-items:flex-start}.sort-select{max-width:58%;min-width:112px}.transaction-row{gap:8px}.transaction-end .actions{flex-direction:column;align-items:flex-end}.invoice-allocation-state{max-width:84px}}
 .account-status-breakdown{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:5px 0 10px}
 .account-status-breakdown>div{display:flex;flex-direction:column;gap:4px;padding:9px;border-radius:10px;background:#f5f8f6;font-size:10px}
 .account-status-breakdown>div>b{font-size:12px;direction:ltr}
@@ -212,8 +210,6 @@ nav.bottom-nav{grid-template-columns:repeat(6,minmax(0,1fr));background:color-mi
 .quick-tile[data-action=add-expense] .quick-icon{color:var(--red)}
 .period-card .filter-line{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;margin:0}
 .period-card select{min-width:0;width:100%;max-width:none}
-.date-range-fields>div{min-width:0}
-.date-range-fields label{font-size:13px;font-weight:bold;display:block;margin-bottom:6px}
 .detail-body article small{white-space:pre-wrap;line-height:2.1}
 .deadline-dates[hidden],.check-due-field[hidden]{display:none!important}
 .deadline label,.mute-box,.due-row label{display:flex;align-items:center;gap:7px;padding:8px 0}
@@ -315,3 +311,62 @@ body label input:is([type=checkbox],[type=radio]),body .setting-row input[type=c
 .home-tabs button:not(.active),.invoice-tabs button[aria-pressed=false]{background:var(--bg);border-color:transparent;color:color-mix(in srgb,var(--ink) 64%,var(--bg));box-shadow:none;font-weight:500}
 .home-tabs button.active,.invoice-tabs button[aria-pressed=true]{background:white;color:var(--green);font-weight:800;border:1px solid var(--green);box-shadow:0 2px 6px #173e301a}
 dialog.decision .btn.delete-confirm{color:white;background:#ad2835}
+
+/* Adjacent filter labels, controls and range actions */
+.filter-line,.period-card .filter-line,.inventory-heading{display:flex;align-items:center;justify-content:flex-start;gap:7px;min-width:0}
+.filter-line>label,.inventory-heading .card-title{white-space:normal;flex:0 1 auto;min-width:0;line-height:1.75}
+.filter-line select.sort-select,.inventory-heading select.sort-select{flex:0 1 auto;field-sizing:content;width:auto;min-width:0;max-width:100%;padding-inline:7px;font-size:13px}
+.inventory-heading .card-title{border:0;padding:0}
+.inventory-heading select.sort-select{flex-shrink:0}
+.date-range-fields{display:flex;flex-wrap:wrap;align-items:end;gap:6px;margin-block:9px}
+.date-range-fields label{font-size:12px;color:var(--ink);margin:0;line-height:1.75}
+.date-range-fields input[data-jalali-date]{display:block;direction:ltr;text-align:center;box-sizing:border-box;font:14px Tahoma,Arial,sans-serif;min-height:40px;width:6.25em;max-width:100%;padding:4px .36em;border-radius:10px;border:1px solid #91ada6;background:white;color:var(--ink)}
+@supports(field-sizing:content){
+  .date-range-fields input[data-jalali-date]{field-sizing:content;width:auto;min-width:5.55em}
+}
+.date-range-fields .btn{font-size:12px;line-height:1.55;min-height:40px;padding:5px 8px;white-space:normal;height:auto;max-width:100%}
+.date-range-fields .range-apply{max-width:11em;flex:0 1 auto}
+.date-range-fields :focus-visible{outline:2px solid var(--green)}
+.stock-retired{font-weight:normal;font-size:12px;color:#8c3d25;line-height:1.9}
+.stock-move .row-main{overflow-wrap:anywhere}
+#invoice-form .invoice-items-heading{font-size:18px;font-weight:850;margin:12px 0 8px;color:var(--green)}
+#invoice-form .balance-box{justify-content:flex-start;gap:8px;flex-wrap:wrap;overflow-wrap:anywhere}
+#invoice-form,#invoice-lines,#invoice-lines .invoice-line,#invoice-lines .line-top,#invoice-lines .line-bottom,#invoice-lines .field,#invoice-lines .number-wrap{min-width:0;max-width:100%;box-sizing:border-box}
+#invoice-lines .invoice-line{border:2px solid #86aaa0;padding:10px;width:100%;overflow-wrap:anywhere}
+#invoice-lines .invoice-line+.invoice-line{border-top:3px solid #263630}
+#invoice-lines select,#invoice-lines input{min-width:0;max-width:100%}
+#invoice-lines .line-bottom{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,.95fr) max-content}
+#invoice-lines .line-total{min-width:0;white-space:normal;overflow-wrap:anywhere}
+#invoice-lines .line-top{grid-template-columns:minmax(0,1fr) minmax(120px,32%)}
+#invoice-lines .number-wrap>span{max-width:46%;overflow-wrap:anywhere;white-space:normal}
+@media(max-width:640px){
+ #invoice-lines .line-top{grid-template-columns:minmax(0,1fr)}
+ #invoice-lines .line-bottom{grid-template-columns:minmax(0,1fr) max-content}
+ #invoice-lines .line-bottom .field{grid-column:1/-1}
+ #invoice-lines .line-total{grid-column:1;align-self:center}
+ .date-range-fields .range-apply{max-width:7.5em}
+ .stock-move .row-main{flex-basis:55%}
+}
+@media(max-width:390px){
+ .filter-line select.sort-select,.inventory-heading select.sort-select{font-size:12px;padding-inline:4px}
+ .date-range-fields{gap:4px}
+ .date-range-fields input[data-jalali-date]{font-size:13px}
+ .date-range-fields .btn{padding-inline:6px}
+}
+
+
+.date-range-fields:has(#invoice-start){flex-wrap:nowrap}
+.date-range-fields:has(#invoice-start) .btn{flex-shrink:1;min-width:0}
+.date-range-fields:not(:has(#invoice-start)) .range-apply{max-width:min(10em,calc(100% - 13.7em))}
+@media(max-width:390px){
+ .date-range-fields:has(#invoice-start) .btn{font-size:11px;padding-inline:4px}
+ .filter-line:has(#inventory-period) label{text-align:left}
+}
+@media(max-width:340px){
+ .date-range-fields:has(#invoice-start){gap:3px}
+ .date-range-fields:has(#invoice-start) input{font-size:12px}
+}
+@media(max-width:315px){
+ .date-range-fields:has(#invoice-start){flex-wrap:wrap}
+ .date-range-fields:not(:has(#invoice-start)) .range-apply{max-width:100%}
+}
