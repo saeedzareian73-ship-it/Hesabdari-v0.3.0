@@ -6,7 +6,7 @@
   const request=async(path,options={})=>{
     const session=pages && sessionStorage.getItem('dh.pagesSession');
     const response=await fetch(API+path,{credentials:'same-origin',headers:{...(session?{Authorization:'Bearer '+session}:{}),'content-type':'application/json',...(options.headers||{})},...options});
-    const payload=await response.json().catch(()=>({}));
+    const payload=await response.json().catch(()=>{throw new Error('پاسخ سرویس ابری معتبر نیست.');});
     if(!response.ok){const error=new Error(payload.message||'ارتباط با سرویس ابری انجام نشد.');error.code=payload.code||'cloud/error';throw error;}
     if(pages && response.headers.has('X-DH-Session'))sessionStorage.setItem('dh.pagesSession',response.headers.get('X-DH-Session'));
     return payload;
@@ -46,7 +46,7 @@
       });
       const logged=await request('/auth/google',{method:'POST',body:JSON.stringify({credential})});
       if(!sessionStorage.getItem('dh.pagesSession'))throw new Error('نشست گوگل ایجاد نشد.');
-      if(user?.isAnonymous)localStorage.setItem(PENDING,user.uid);
+      if(user?.isAnonymous&&user.uid.startsWith('guest:'))sessionStorage.setItem(PENDING+':'+logged.user.uid,user.uid);
       user=userFrom(logged.user);entitlement=logged.entitlement;localStorage.removeItem(LOGOUT);
       initialized=Promise.resolve({configured:true,user,entitlement});
       window.dispatchEvent(new CustomEvent('dh-cloud-auth',{detail:{user}}));return;
@@ -80,7 +80,7 @@
   function getEntitlement(){return entitlement||{};}
   function isConfigured(){return !!window.DH_CLOUDFLARE_CONFIG?.googleClientId;}
   function hasCachedTrialAccess(){return false;}
-  function getPendingTrialUid(){try{return localStorage.getItem(PENDING)||'';}catch(_){return '';}}
-  function clearPendingTrialUid(){try{localStorage.removeItem(PENDING);}catch(_){}}
+  function getPendingTrialUid(){try{return pages?sessionStorage.getItem(PENDING+':'+user?.uid)||'':localStorage.getItem(PENDING)||'';}catch(_){return '';}}
+  function clearPendingTrialUid(){try{if(pages)sessionStorage.removeItem(PENDING+':'+user?.uid);else localStorage.removeItem(PENDING);}catch(_){}}
   window.DHCloud={assistant:payload=>request("/assistant",{method:"POST",body:JSON.stringify(payload),signal:AbortSignal.timeout(25000)}),localGuest:()=>pages&&user?.isAnonymous,isConfigured,initialize,signIn,signOut,currentUser,checkAccess,watchAccess,requestManagerAccess,listAccessRequests,setAccessApproval,loadSnapshot,saveSnapshot,getEntitlement,hasCachedTrialAccess,getPendingTrialUid,clearPendingTrialUid};
 })();

@@ -127,8 +127,10 @@ async function handle(request: Request, bindings: Env) {
       const text = JSON.stringify(data); if (text.length > 9000000) return json({ message: "حجم اطلاعات برای همگام‌سازی بیش از حد مجاز است." }, 413);
       const chunkSize = 400000, pieces = text.match(new RegExp(`.{1,${chunkSize}}`, "gs")) || [""], updated = Number(payload.updatedAt) || Date.now();
       const base = Number((data as any)._meta?.lastSyncedCloudUpdatedAt || 0);
+      if (!Number.isSafeInteger(base) || base < 0 || !Number.isSafeInteger(updated) || updated <= base)
+        return json({message:"زمان نسخه معتبر نیست. دوباره همگام کنید.",code:"stale-snapshot"},409);
       const statements = [
-        DB.prepare("INSERT OR REPLACE INTO assistant_write_guard(uid,valid) SELECT ?,NOT EXISTS(SELECT 1 FROM assistant_receipts WHERE uid=? AND revision>?)").bind(user.uid,user.uid,base),
+        DB.prepare("INSERT OR REPLACE INTO assistant_write_guard(uid,valid) SELECT ?,COALESCE((SELECT updated_at FROM snapshots WHERE uid=?),0)=? AND NOT EXISTS(SELECT 1 FROM assistant_receipts WHERE uid=? AND revision>?)").bind(user.uid,user.uid,base,user.uid,base),
         DB.prepare("DELETE FROM assistant_write_guard WHERE uid=?").bind(user.uid),
         DB.prepare("INSERT INTO snapshots(uid,updated_at,encoding,part_count) VALUES(?,?,?,?) ON CONFLICT(uid) DO UPDATE SET updated_at=excluded.updated_at,encoding=excluded.encoding,part_count=excluded.part_count").bind(user.uid,updated,"json",pieces.length),
         DB.prepare("DELETE FROM snapshot_parts WHERE uid=?").bind(user.uid),

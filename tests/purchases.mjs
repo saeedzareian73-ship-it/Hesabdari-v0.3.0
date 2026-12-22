@@ -12,7 +12,7 @@ p.on('dialog',d=>d.accept())
 const click=s=>p.click(s),act=a=>click('[data-action="'+a+'"]'),nav=n=>click('[data-page="'+n+'"]')
 const fill=(k,v)=>p.fill('[name="'+k+'"]',v), submit=async()=>{await click('form button[type=submit]');await p.waitForTimeout(210)}
 const text=()=>p.innerText('body'), select=(s,i)=>p.selectOption(s,{index:i})
-const close=()=>click('.close-btn'),more=async key=>{await nav('more');await act('go-'+key)}
+const close=()=>click('.close-btn'),more=async key=>{await nav(key==='purchases'?'invoices':'more');await act('go-'+key)}
 const due=async()=>{await p.check('[name=withDeadline]');await fill('settleTime','23:59')}
 try{
  await p.clock.setFixedTime(new Date(2026,11,21,12,30))
@@ -33,7 +33,7 @@ try{
  await p.selectOption('#account-range','custom');assert.match(await text(),/تاریخ شروع/)
  await p.selectOption('#account-range','all')
  await click('#quick-add');await click('.quick-grid [data-action=add-customer]')
- await fill('name','جواد');await fill('openingBalance','۱۲۳۴۵۶۷')
+ await fill('name','جواد');await p.check('[name=hasOpening]');await fill('openingBalance','۱۲۳۴۵۶۷')
  assert.equal(await p.inputValue('#openingBalance'),'۱٬۲۳۴٬۵۶۷')
  await fill('openingBalance','100000');await submit()
  await nav('inventory');await act('add-product');await fill('name','دفتر')
@@ -66,7 +66,7 @@ try{
  await p.waitForSelector('.modal [data-mute]');assert.match(await p.innerText('.modal'),/چک دریافتی/);await close()
  assert.deepEqual(await p.evaluate(()=>window.sent),[])
  await act('check-clear');assert.equal(await p.locator('.due-row [data-mute]').count(),0)
- await act('add-due');await select('#due-form [name=customerId]',1);await fill('amount','50000');await fill('settleTime','23:59');await submit()
+ await act('add-due');await select('#due-form [name=customerId]',2);await fill('amount','50000');await fill('settleTime','23:59');await submit()
  assert.match(await text(),/۵۰٬۰۰۰/);await act('settle-due');await submit()
  assert.equal(await p.locator('.due-row [data-mute]').count(),0)
  await more('expenses');await act('add-expense');await fill('title','اجاره');await fill('amount','۱۵۰۰۰۰۰')

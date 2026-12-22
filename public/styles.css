@@ -240,3 +240,34 @@ nav.bottom-nav{display:grid;padding-inline:5px}
 .page-head{flex-wrap:wrap}
 .page-head .btn,.actions .btn,.stat-label,.row-title{white-space:normal;overflow-wrap:anywhere}
 @media(max-width:480px){.period-card .filter-line{font-size:12px;gap:5px}.period-card .sort-select{font-size:12px;padding-inline:5px}.stats-grid .stat{min-width:0;overflow-wrap:anywhere}.stats-grid .stat-value{white-space:normal}}
+
+/* Navigation, scrolling dialogs and contextual form fields */
+#quick-add{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:53px;height:53px;border-radius:17px;font-size:33px;line-height:1;background:white;color:var(--green);box-shadow:0 2px 6px #0002}
+.topbar .brand{max-width:calc(50% - 32px);min-width:0;gap:7px}
+.topbar .brand>div:last-child{min-width:0}
+.topbar .brand-sub,.topbar .brand-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.topbar .brand-mark{flex:none}
+@media(max-width:390px){.topbar .brand-name{font-size:13px}.topbar .brand-mark{width:30px;height:30px}.topbar{padding-inline:11px}}
+.modal{padding-top:0;scroll-padding-top:82px}
+.modal>.modal-head{position:sticky;top:0;z-index:6;background:white;padding-block:13px 10px;box-shadow:0 4px 5px -5px #163d3460}
+.modal-head h2{margin:0;overflow-wrap:anywhere}
+#opening-fields{border:none;margin:0;padding:0;min-width:0}
+.opening-toggle{display:flex;align-items:center;gap:9px;padding:12px;background:var(--green-soft);color:var(--green);border-radius:11px;font-weight:bold;overflow-wrap:anywhere}
+.opening-toggle input{width:20px;height:20px;flex-shrink:0;accent-color:var(--green)}
+.modal [hidden]{display:none!important}
+input[data-jalali-date]{cursor:pointer}
+.invoice-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;border-radius:16px;background:var(--green-soft);padding:5px}
+.invoice-tabs .btn{width:100%;padding-inline:4px;min-height:45px}
+.invoice-create{margin:12px 0 16px}
+.quick-tile[data-action=go-expenses]{background:#b33139;color:white;border-color:#a32e32}
+.quick-tile[data-action=go-expenses] small{color:white}
+.quick-tile[data-action=go-checks]{background:#ffe486;color:#604608;border-color:#e4bd4c}
+.quick-tile[data-action=go-settings]{background:#ffdfb6;color:#783a08;border-color:#f4bd75}
+.quick-tile[data-action=go-payables]{background:#ffe0e0;color:#932d37;border-color:#f2bdbc}
+.quick-tile[data-action=go-receivables]{background:#d4f4de;color:#115637;border-color:#99d9b2}
+.quick-tile:is([data-action=go-checks],[data-action=go-payables],[data-action=go-receivables],[data-action=go-settings]) small{color:inherit}
+.quick-tile .quick-icon{background:#ffffffb8;color:inherit;flex-shrink:0}
+.quick-tile[data-action=go-expenses] .quick-icon{background:#ffffff30}
+dialog.decision{max-height:88dvh;overflow:auto}
+dialog.decision p{white-space:pre-line}
+@media print{.modal>.modal-head{display:none!important}}

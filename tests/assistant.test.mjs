@@ -97,6 +97,8 @@ test('real Worker handler denies anonymous and expired users, protects AI change
  assert.equal((await read(DB,'u')).data.workspaces[0].adjustments.length,1)
  snap.data._meta={lastSyncedCloudUpdatedAt:snap.updatedAt}
  assert.equal((await execute({data:snap.data,updatedAt:snap.updatedAt+10},true,'snapshot')).status,200)
+ assert.equal((await execute({data:snap.data,updatedAt:snap.updatedAt+20},true,'snapshot')).status,409)
+ assert.equal((await read(DB,'u')).updatedAt,snap.updatedAt+10)
 })
 
 test('stock, single-line sale, negative stock protection and isolated workspace',()=>{

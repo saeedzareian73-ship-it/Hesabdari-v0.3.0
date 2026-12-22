@@ -93,7 +93,7 @@
   function dbGet(){ return new Promise((resolve,reject)=>{const tx=db.transaction(STORE_NAME,'readonly');const req=tx.objectStore(STORE_NAME).get('main');req.onsuccess=()=>resolve(req.result?.value || null);req.onerror=()=>reject(req.error);}); }
   function dbSave(options={}){
     if(activeDatabaseUid&&!options.allowSessionSetup&&!sessionAllowedForCurrentTab())return Promise.reject(new Error('نشست کاربر فعال نیست؛ ذخیره متوقف شد.'));
-    const touch=options.touch!==false, queue=options.queue!==false; if(touch&&data&&!suppressCloudSync){data._meta={...(data._meta||{}),updatedAt:Date.now()};} return new Promise((resolve,reject)=>{if(!db){reject(new Error('پایگاه داده فعال نیست.'));return;}const tx=db.transaction(STORE_NAME,'readwrite');tx.objectStore(STORE_NAME).put({key:'main',value:data});tx.oncomplete=()=>{resolve();if(queue&&!suppressCloudSync&&cloudSyncReady)scheduleCloudSync();};tx.onerror=()=>reject(tx.error);});
+    const touch=options.touch!==false, queue=options.queue!==false; if(touch&&data&&!suppressCloudSync){data._meta={...(data._meta||{}),updatedAt:Math.max(Date.now(),Number(data._meta?.updatedAt||0)+1)};} return new Promise((resolve,reject)=>{if(!db){reject(new Error('پایگاه داده فعال نیست.'));return;}const tx=db.transaction(STORE_NAME,'readwrite');tx.objectStore(STORE_NAME).put({key:'main',value:data});tx.oncomplete=()=>{resolve();if(queue&&!suppressCloudSync&&cloudSyncReady)scheduleCloudSync();};tx.onerror=()=>reject(tx.error);});
   }
   function safeLocalGet(key){try{return localStorage.getItem(key)||'';}catch(_){return '';}}
   function safeLocalSet(key,value){try{localStorage.setItem(key,String(value));}catch(err){console.warn('Local session cache unavailable:',err);}}
@@ -212,7 +212,7 @@
     },err=>{console.warn('Access watch error:',err);if(err?.code==='permission-denied'&&accessGranted)lockApplication('rules-error',{clearCache:false,uid});});
   }
   async function lockApplication(mode='login',opts={}){
-    pendingInvoiceModal=null;document.querySelectorAll('dialog.decision').forEach(x=>x.close(''));
+    $('#app').inert=false;pendingInvoiceModal=null;document.querySelectorAll('dialog.decision').forEach(x=>x.close(''));
     accessGranted=false;offlineSession=false;cloudSyncReady=false;cloudSyncBusy=false;syncEpoch++;clearTimeout(cloudSyncTimer);clearTimeout(entitlementTimer);await stopAccessWatch();
     if(opts.clearCache)clearAuthorizedUid(opts.uid||accessUid||cloudUser?.uid||'');
     // مودال‌ها بیرون از #app هستند؛ هنگام لغو مجوز باید آن‌ها هم فوراً بسته شوند.
@@ -221,19 +221,79 @@
     if(opts.clearIdentity)accessUid=null;else if(opts.uid)accessUid=opts.uid;
     showAccessGate(mode,{uid:opts.clearIdentity?'':(opts.uid||cloudUser?.uid||accessUid||''),message:opts.message});
   }
-  async function importPendingTrialData(targetUid){
-    const sourceUid=window.DHCloud?.getPendingTrialUid?.();if(!sourceUid)return false;if(sourceUid===targetUid){window.DHCloud.clearPendingTrialUid?.();return false;}
-    let sourceDb=null,targetDb=null;
-    try{
-      sourceDb=await openDb(userDbName(sourceUid));const sourceData=await readMainFrom(sourceDb);if(!sourceData||!hasBusinessData(sourceData)){window.DHCloud.clearPendingTrialUid?.();return false;}
-      targetDb=await openDb(userDbName(targetUid));const existing=await readMainFrom(targetDb);let next;
-      if(existing&&Array.isArray(existing.workspaces)&&existing.workspaces.length){next=structuredClone(existing);next.workspaces=[...(existing.workspaces||[]),...(sourceData.workspaces||[])];}
-      else next=structuredClone(sourceData);
-      next._meta={...(next._meta||{}),updatedAt:Date.now(),lastSyncedCloudUpdatedAt:null};
-      await new Promise((resolve,reject)=>{const tx=targetDb.transaction(STORE_NAME,'readwrite');tx.objectStore(STORE_NAME).put({key:'main',value:next});tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});
-      window.DHCloud.clearPendingTrialUid?.();toast('اطلاعات آزمایشی این مرورگر به‌صورت کسب‌وکار جداگانه اضافه شد؛ در صورت وجود داده ابری، نسخه موردنظر را انتخاب کنید.');return true;
-    }catch(error){console.warn('Trial data transfer:',error);return false;}finally{try{sourceDb?.close();targetDb?.close();}catch(_){}}
+  function describeVersion(label,value,revision){
+    const spaces=value?.workspaces||[],count=k=>fmt(sum(spaces.map(w=>w[k]?.length||0)))
+    const stamp=revision?new Date(revision).toLocaleString('fa-IR'):'نامشخص'
+    return label+' — '+stamp+'\n'+spaces.map(w=>w.name).join('، ')+'\n'+count('customers')+' طرف حساب، '+count('products')+' کالا، '+count('invoices')+' فاکتور، '+count('payments')+' دریافت، '+count('expenses')+' هزینه'
   }
+  async function pickVersion(local,remote,guest){
+    const title=guest?'اطلاعات مهمان این مرورگر قبل از ورود':'اطلاعات این دستگاه'
+    return choose('کدام اطلاعات برای '+(cloudUser?.email||'این حساب')+' استفاده شود؟\nنسخهٔ انتخابی روی این دستگاه و فضای ابری یکسان می‌شود. دو نسخه با هم ترکیب نمی‌شوند. از نسخهٔ کنارگذاشته‌شده پشتیبان محلی می‌گیریم.\n\n'+
+      describeVersion(title,local,local._meta?.updatedAt)+'\n\n'+describeVersion('اطلاعات حساب در فضای ابری',remote.data,remote.updatedAt),
+      [['device','ادامه با '+title],['cloud','ادامه با اطلاعات قبلی حساب گوگل']])
+  }
+  function guestUidHere(){
+    try{
+      const uid=JSON.parse(safeLocalGet('dh.pagesTrial')||'null')?.uid
+      return /^guest:[a-f0-9-]{36}$/i.test(uid)?uid:''
+    }catch{return ''}
+  }
+  async function guestSnapshot(uid){
+    if(!uid||uid!==guestUidHere())return null
+    const source=await openDb(userDbName(uid))
+    try{return await readMainFrom(source)}finally{source.close()}
+  }
+  async function selectGuestVersion(remote,manual){
+    const uid=manual?guestUidHere():window.DHCloud.getPendingTrialUid()
+    if(!uid||cloudUser?.isAnonymous)return false
+    const owner=accessUid,epoch=syncEpoch,source=data,rev=source._meta.updatedAt
+    const current=()=>epoch===syncEpoch&&sessionAllowedForCurrentTab()&&accessUid===owner&&window.DHCloud.currentUser()?.uid===owner&&data===source&&data._meta.updatedAt===rev
+    const guest=await guestSnapshot(uid)
+    if(!current())return true
+    const mark='dh.chosen.'+owner+'.'+uid
+    if(!hasBusinessData(guest)||(!manual&&guest._meta?.updatedAt&&safeLocalGet(mark)===String(guest._meta.updatedAt))){
+      window.DHCloud.clearPendingTrialUid()
+      if(manual)toast('نسخهٔ مهمان دارای اطلاعات در این مرورگر پیدا نشد.')
+      return manual
+    }
+    cloudSyncReady=false;cloudStatus='paused';clearTimeout(cloudSyncTimer)
+    const hasCloud=!!remote?.data
+    let choice
+    if(hasCloud)choice=await pickVersion(guest,remote,true)
+    else if(hasBusinessData(source))choice=await choose('هنوز نسخهٔ ابری ثبت نشده است. کدام نسخه در حساب ذخیره شود؟\n'+describeVersion('مهمان این مرورگر',guest,guest._meta?.updatedAt)+'\n'+describeVersion('نسخهٔ محلی حساب',source,rev),[['device','اطلاعات مهمان این مرورگر'],['account','اطلاعات محلی همین حساب']])
+    else choice='device'
+    if(!choice||!current()){if(current())toast('هنوز نسخه‌ای انتخاب نشده است. از بخش بیشتر، همگام‌سازی را ادامه دهید.');return true}
+    const latest=await window.DHCloud.loadSnapshot()
+    const fresh=await guestSnapshot(uid)
+    if(!current()||latest?.updatedAt!==remote?.updatedAt||fresh?._meta?.updatedAt!==guest._meta?.updatedAt){
+      toast('یکی از نسخه‌ها تغییر کرده است. دوباره همگام‌سازی کنید.');return true
+    }
+    if(hasBusinessData(source))await checkpoint('account',source)
+    await checkpoint('conflict',choice==='device'?(remote?.data||source):guest)
+    if(!current())return true
+    if(choice==='cloud')await applyCloudData(remote)
+    else if(choice==='account')await uploadCloudData()
+    else {
+      const version=structuredClone(guest)
+      version._meta={...version._meta,lastSyncedCloudUpdatedAt:remote?.updatedAt||null}
+      const saved=await writeSnapshot(version)
+      if(!current())return true
+      await applyCloudData({data:version,updatedAt:saved})
+    }
+    if(epoch!==syncEpoch||!sessionAllowedForCurrentTab()||owner!==accessUid)return true
+    safeLocalSet(mark,String(guest._meta?.updatedAt||''))
+    window.DHCloud.clearPendingTrialUid()
+    cloudSyncReady=true;cloudStatus='synced'
+    toast(choice==='device'?'اطلاعات مهمان مرورگر در حساب ذخیره شد.':'اطلاعات حساب انتخاب و همگام شد.')
+    return true
+  }
+  async function writeSnapshot(value){
+    const stamp=Math.max(Date.now(),Number(value._meta?.lastSyncedCloudUpdatedAt||0)+1)
+    const saved=await window.DHCloud.saveSnapshot(value,stamp)
+    if(!saved?.saved||!Number.isSafeInteger(saved.updatedAt))throw Error('ذخیرهٔ ابری تأیید نشد.')
+    return saved.updatedAt
+  }
+
   async function authorizeCurrentUser(user,opts={}){
     if(!user?.uid)return false;
     if(authTransitionPromise){
@@ -252,7 +312,7 @@
         const entitlement=window.DHCloud.getEntitlement?.()||{};
         if(entitlement.trialActive){safeLocalSet(TRIAL_UID_KEY,user.uid);clearAuthorizedUid(user.uid);}
         else{cacheAuthorizedUid(user.uid);safeLocalRemove(TRIAL_UID_KEY);}
-        await importPendingTrialData(user.uid);
+
         const opened=await openUserDatabase(user.uid);
         if(!opened||attemptEpoch!==syncEpoch||accessUid!==user.uid)return false;
         offlineSession=false;cloudStatus='checking';showAuthorizedApp();
@@ -281,7 +341,7 @@
     offlineSession=true;cloudSyncReady=false;cloudStatus='offline';showAuthorizedApp();return true;
   }
   async function reconnectAndRevalidate(){
-    if(!navigator.onLine)return;
+    if(manualLoginInProgress||authTransitionPromise||!navigator.onLine)return;
     if(reconnectPromise)return reconnectPromise;
     const operation=(async()=>{
       try{
@@ -337,8 +397,8 @@
   function saveAndRender(){ if(!sessionAllowedForCurrentTab()){toast('نشست فعال نیست؛ برای ادامه دوباره وارد شوید.');return;}const epoch=syncEpoch;dbSave().then(()=>{if(epoch===syncEpoch&&sessionAllowedForCurrentTab())render();}).catch(err=>{console.error(err);if(accessGranted)toast('ذخیره اطلاعات با خطا روبه‌رو شد. از اطلاعات پشتیبان بگیرید.');}); }
   function toast(message){ const root=$('#toast-root');root.innerHTML=`<div class="toast">${escapeHtml(message)}</div>`;setTimeout(()=>root.innerHTML='',2600); }
   function setPage(next,opts={}){ if(!sessionAllowedForCurrentTab())return; if(next!==page&&!opts.fromPop){pageStack.push({page,selectedCustomerId});try{history.pushState({dhPage:true},'',`#${next}`);}catch(_){}} page=next;currentSearch='';render();window.scrollTo({top:0,behavior:'smooth'}); }
-  function goBack(){ if(calendarState){closeJalaliCalendar();return;} if($('#modal-root').innerHTML.trim()){closeModal();return;} if(pageStack.length&&history.state?.dhPage){history.back();return;} if(pageStack.length){const prev=pageStack.pop();page=prev.page;selectedCustomerId=prev.selectedCustomerId;render();return;} if(page!=='dashboard'){page='dashboard';selectedCustomerId=null;render();return;} toast('در صفحه اصلی هستید.'); }
-  window.addEventListener('popstate',()=>{if($('#modal-root').innerHTML.trim()){closeModal();return;}if(pageStack.length){const prev=pageStack.pop();page=prev.page;selectedCustomerId=prev.selectedCustomerId;}else{page='dashboard';selectedCustomerId=null;}render();});
+  function goBack(){ if(calendarState){closeJalaliCalendar();return;} if(pendingInvoiceModal){resumeInvoiceModal();return;} if($('#modal-root').innerHTML.trim()){closeModal();return;} if(pageStack.length&&history.state?.dhPage){history.back();return;} if(pageStack.length){const prev=pageStack.pop();page=prev.page;selectedCustomerId=prev.selectedCustomerId;render();return;} if(page!=='dashboard'){page='dashboard';selectedCustomerId=null;render();return;} toast('در صفحه اصلی هستید.'); }
+  window.addEventListener('popstate',()=>{if(pendingInvoiceModal){resumeInvoiceModal();return;}if($('#modal-root').innerHTML.trim()){closeModal();return;}if(pageStack.length){const prev=pageStack.pop();page=prev.page;selectedCustomerId=prev.selectedCustomerId;}else{page='dashboard';selectedCustomerId=null;}render();});
   function customerById(customerId){return activeWs().customers.find(c=>c.id===customerId);}
   function productById(productId){return activeWs().products.find(p=>p.id===productId);}
   function productUnits(product){
@@ -525,6 +585,7 @@
   }
   function checkDues(){
     if(!accessGranted||!data||!sessionAllowedForCurrentTab())return
+    if($('#app').inert||document.querySelector('dialog.decision[open]')){scheduleDues();return}
     const scope=alertKey(),now=Date.now(),rows=dueRows().filter(x=>!x.done&&!x.source.muted)
     const overdue=rows.filter(x=>Date.parse(x.when)<=now)
     const due=overdue.filter(x=>!announced.has(scope+x.source.id+x.when))
@@ -775,10 +836,6 @@
     const name=escapeHtml(c.name),buys=ws.invoices.filter(i=>purchase(i)&&i.customerId===c.id),payouts=ws.adjustments.filter(x=>x.customerId===c.id&&x.kind==='payout');
     const tx=ledger(c);
 
-
-
-
-
     return `${pageHead('پرونده '+name,`گردش حساب ${escapeHtml(c.name)}`,`<button class="btn small-btn secondary" data-action="edit-customer" data-id="${c.id}">ویرایش</button>`)}
       <div class="card"><div class="row-title">${escapeHtml(c.name)} ${badge(c.kind==='store'?'فروشگاه':'شخص')}</div><div class="row-sub">${escapeHtml(c.phone||'بدون شماره تماس')}${c.address?' · '+escapeHtml(c.address):''}</div>
       <div class="stats-grid" style="margin-top:12px">${detailStat(records(ws.invoices.filter(x=>!purchase(x)&&x.customerId===c.id)),'مجموع فروش به '+name,money(customerSales,ws))}${detailStat(records(ws.payments.filter(x=>!purchase(x)&&x.customerId===c.id)),'مجموع دریافتی از '+name,money(customerReceipts,ws),`(${money(customerCheckReceipts,ws)} بابت چک دریافتی)`,'green')}${detailStat(records(buys),'مجموع خرید از '+name,money(sum(buys.map(i=>i.total))))}${detailStat(records(payouts),'مجموع پرداخت به '+name,money(sum(payouts.map(i=>i.amount))))}</div>
@@ -824,7 +881,7 @@
     let rows=ws.invoices.filter(i=>purchase(i)===(page==='purchases')).filter(i=>i.date>=start&&i.date<=end&&`${i.number} ${customerById(i.customerId)?.name||''}`.toLowerCase().includes(q));
     rows.sort((a,b)=>invoiceSort==='oldest'?a.date.localeCompare(b.date):invoiceSort==='high'?b.total-a.total:invoiceSort==='low'?a.total-b.total:b.date.localeCompare(a.date));
     const sales=sum(rows.map(i=>i.total));
-    return `${pageHead(page==='purchases'?'فاکتورهای خرید':'فاکتورهای فروش','در حالت پیش‌فرض همه فاکتورها از جدیدترین به قدیمی‌ترین نمایش داده می‌شوند',page==='purchases'?button('ثبت فاکتور خرید کالا','add-purchase','danger'):button('ثبت فاکتور فروش','add-invoice')+button('فاکتورهای خرید','go-purchases','outline'))}
+    return `<div class="invoice-tabs">${[["invoices","فاکتورهای فروش"],["purchases","فاکتورهای خرید"]].map(([key,title])=>`<button class="btn ${page===key?"":"outline"}" aria-pressed="${page===key}" data-action="go-${key}">${title}</button>`).join("")}</div><div class="invoice-create">${page==="purchases"?button("ثبت فاکتور خرید کالا","add-purchase","danger full"):button("ثبت فاکتور فروش","add-invoice","full")}</div>
       <div class="card"><div class="filter-line"><label>مرتب‌سازی بر اساس</label>${sortSelectHtml('invoice-sort',[{value:'newest',label:'جدیدترین تاریخ'},{value:'oldest',label:'قدیمی‌ترین تاریخ'},{value:'high',label:'بیشترین مبلغ'},{value:'low',label:'کمترین مبلغ'}],invoiceSort)}</div>
       <b class="small">بازه زمانی فاکتورها</b>${dateRangeFields('invoice',invoiceStart,invoiceEnd)}<div class="actions"><button class="btn secondary" data-action="apply-invoice-range">اعمال بازه</button><button class="btn outline" data-action="clear-invoice-range">نمایش همه</button></div>
       <div class="toolbar"><div class="search"><input data-search placeholder="جست‌وجوی شماره فاکتور یا طرف حساب..." value="${escapeHtml(currentSearch)}"></div><span class="pill">${fmt(rows.length)} فاکتور</span></div>
@@ -891,8 +948,13 @@
     return `<div class="card account-summary"><div class="account-summary-main"><span class="account-summary-icon" aria-hidden="true">♙</span><div class="account-summary-text"><b>حساب متصل به برنامه</b><div class="account-summary-email" dir="auto">${escapeHtml(mainLabel)}</div><small>${providerLabel}</small></div></div>${uidValue?`<div class="account-summary-uid" dir="ltr">UID: ${escapeHtml(uidValue)}</div>`:''}</div>`;
   }
 
-  function renderMore(){return `${pageHead('بخش‌های دیگر','مدیریت ابزارها و تنظیمات')}${renderAccountSummary()}<button class="btn full" data-action="assistant">دستیار دفتر حساب</button><div class="quick-grid">
-      <button class="quick-tile" data-action="go-purchases"><b>فاکتورهای خرید</b></button><button class="quick-tile" data-action="go-receivables"><b>لیست طلب‌ها</b></button><button class="quick-tile" data-action="go-payables"><b>لیست بدهی‌ها</b></button>
+  function googleCard(){
+    const entitlement=window.DHCloud?.getEntitlement?.()||{};
+    const trialText=entitlement.trialActive&&entitlement.trialEndsAt?`دوره رایگان تا ${new Date(entitlement.trialEndsAt).toLocaleDateString('fa-IR')} فعال است. فاکتور ${trialUsageCount('invoice')}/${entitlement.invoiceLimit}، کسب‌وکار ${trialUsageCount('workspace')}/${entitlement.workspaceLimit}، کالا ${trialUsageCount('product')}/${entitlement.productLimit}.`:'وضعیت مجوز از Cloudflare بررسی می‌شود.';
+    return `      <div class="card"><h3 class="card-title">مجوز و همگام‌سازی Google</h3>${window.DHCloud?.localGuest?.()?'<p>اطلاعات مهمان فقط در این مرورگر ذخیره می‌شود. از اطلاعات خود پشتیبان بگیرید.</p>':''}<p class="small muted">${escapeHtml(trialText)} پس از اتصال حساب Google می‌توانید درخواست مجوز دائمی بفرستید.</p><div class="actions"><button class="btn secondary" data-action="${cloudUser?.isAnonymous?'gate-login-google':'cloud-sync-now'}">${cloudUser?.isAnonymous?'اتصال حساب Google':'همگام‌سازی حساب Google'}</button><button class="btn" data-action="request-manager-access">ارسال درخواست دسترسی</button></div>${!cloudUser?.isAnonymous?`<p role="status">${escapeHtml(cloudStatusText())}</p>${guestUidHere()?button('بررسی اطلاعات مهمان این مرورگر','review-guest','outline full'):''}`:''}</div>`;
+  }
+  function renderMore(){return `${pageHead('بخش‌های دیگر','مدیریت ابزارها و تنظیمات')}${renderAccountSummary()}${googleCard()}<button class="btn full" data-action="assistant">دستیار دفتر حساب</button><div class="quick-grid">
+      <button class="quick-tile" data-action="go-receivables"><span class="quick-icon" aria-hidden="true">↙</span><span><b>لیست طلب‌ها</b><small>موعد دریافت</small></span></button><button class="quick-tile" data-action="go-payables"><span class="quick-icon" aria-hidden="true">↗</span><span><b>لیست بدهی‌ها</b><small>موعد پرداخت</small></span></button>
     <button class="quick-tile" data-action="go-products"><span class="quick-icon">▦</span><span><b>کالاها و خدمات</b><small>تعریف کالا و دسته‌بندی</small></span></button>
 
     <button class="quick-tile" data-action="go-expenses"><span class="quick-icon">−</span><span><b>هزینه‌ها</b><small>ثبت مخارج</small></span></button>
@@ -911,13 +973,13 @@
   function renderSettings(){
     const ws=activeWs(),p=ws.invoiceProfile||{};
     const entitlement=window.DHCloud?.getEntitlement?.()||{};
-    const trialText=entitlement.trialActive&&entitlement.trialEndsAt?`دوره رایگان تا ${new Date(entitlement.trialEndsAt).toLocaleDateString('fa-IR')} فعال است. فاکتور ${trialUsageCount('invoice')}/${entitlement.invoiceLimit}، کسب‌وکار ${trialUsageCount('workspace')}/${entitlement.workspaceLimit}، کالا ${trialUsageCount('product')}/${entitlement.productLimit}.`:'وضعیت مجوز از Cloudflare بررسی می‌شود.';
+
     return `${pageHead('تنظیمات','اطلاعات کسب‌وکار و مشخصات چاپ فاکتور')}
       <div class="card"><h3>دستیار هوش مصنوعی</h3><div class="actions"><button data-action="assistant" class="btn">گفت‌وگو</button><button data-action="assistant" data-view="settings" class="btn outline">تنظیمات دستیار</button><button data-action="assistant" data-view="memory" class="btn secondary">حافظه هوش مصنوعی</button></div></div>
       <div class="card"><h3 class="card-title">رنگ و کنتراست برنامه</h3><div class="form-grid"><div class="field"><label for="app-theme">رنگ برنامه</label><select id="app-theme"><option value="green" ${data.appearance?.theme!=='blue'&&data.appearance?.theme!=='purple'&&data.appearance?.theme!=='teal'?'selected':''}>سبز</option><option value="blue" ${data.appearance?.theme==='blue'?'selected':''}>آبی</option><option value="purple" ${data.appearance?.theme==='purple'?'selected':''}>بنفش</option><option value="teal" ${data.appearance?.theme==='teal'?'selected':''}>فیروزه‌ای</option></select></div><div class="field"><label for="app-contrast">وضوح خطوط جداکننده</label><input id="app-contrast" type="range" min="0" max="100" value="${Number(data.appearance?.contrast??45)}"></div></div><button class="btn secondary full" data-action="save-appearance">ذخیره ظاهر برنامه</button></div>
       <div class="card"><h3 class="card-title">ویرایش عبارت‌ها و اندازه نوشته</h3><p class="small muted">فهرست مرکزی عبارت‌های صفحات را باز کنید یا ویرایش متن با لمس آن را روشن کنید. متن، اندازه، ضخامت و جابه‌جایی محدود هر عبارت قابل تنظیم است.</p><div class="notice">عبارت‌های ساخته‌شده از نام مشتری یا کالا، مبلغ، شناسه و ورودی‌های ثبت‌شده خودکار هستند و برای حفظ داده‌ها قفل می‌مانند.</div><button class="btn secondary full" data-action="phrase-catalog">فهرست مرکزی عبارت‌ها</button><button class="btn outline full" style="margin-top:8px" data-action="enable-phrase-edit">شروع ویرایش متن با لمس آن عبارت‌ها</button></div>
       <div class="card"><h3 class="card-title">عکس پروفایل</h3><div class="profile-picture-row">${data.profilePhoto?`<img class="profile-picture-preview" src="${escapeHtml(data.profilePhoto)}" alt="عکس پروفایل">`:'<div class="profile-picture-preview profile-placeholder">د</div>'}<div class="small muted">تصویر از دستگاه انتخاب می‌شود؛ حداکثر حجم فایل ۸ مگابایت است.</div></div><div class="field"><label for="profile-picture-file">انتخاب عکس</label><input id="profile-picture-file" type="file" accept="image/*"></div><button class="btn secondary full" data-action="save-profile-photo">ذخیره عکس پروفایل</button></div>
-      <div class="card"><h3 class="card-title">مجوز و همگام‌سازی Google</h3>${window.DHCloud?.localGuest?.()?'<p>اطلاعات مهمان فقط در این مرورگر ذخیره می‌شود. از اطلاعات خود پشتیبان بگیرید.</p>':''}<p class="small muted">${escapeHtml(trialText)} پس از اتصال حساب Google می‌توانید درخواست مجوز دائمی بفرستید.</p><div class="actions"><button class="btn secondary" data-action="gate-login-google">${cloudUser?.isAnonymous?'اتصال حساب Google':'همگام‌سازی حساب Google'}</button><button class="btn" data-action="request-manager-access">ارسال درخواست دسترسی</button></div></div>
+
       ${entitlement.isAdmin===true?'<div class="card"><h3 class="card-title">مدیریت درخواست‌های مجوز</h3><p class="small muted">این بخش فقط برای مدیر برنامه فعال است. مدیر می‌تواند درخواست را بپذیرد یا رد کند و مجوز قبلی را لغو کند؛ کاربران دیگر امکان تأیید مجوز را ندارند.</p><button class="btn secondary full" data-action="admin-access-requests">مشاهدهٔ درخواست‌ها</button></div>':''}
       <div class="card"><h3 class="card-title">کسب‌وکار فعال</h3><div class="field"><label>نام کسب‌وکار</label><input id="ws-name" value="${escapeHtml(ws.name)}"></div><div class="field"><label>واحد پول</label><select id="ws-currency">${['تومان','ریال','افغانی','دلار','یورو','لیر','منات','سایر'].map(x=>`<option ${ws.currency===x?'selected':''}>${x}</option>`).join('')}</select></div><button class="btn full" data-action="save-settings">ذخیره تنظیمات کسب‌وکار</button></div>
       <div class="card"><h3 class="card-title">اطلاعات درج‌شونده روی فاکتور چاپی</h3><p class="small muted">این اطلاعات هنگام چاپ یا ذخیره فاکتور به‌صورت PDF درج می‌شوند.</p>
@@ -990,7 +1052,7 @@
     modal('یادآوری راه‌اندازی اولیه',`<div class="notice">برای اینکه فاکتورهای چاپی اطلاعات کامل داشته باشند، از بخش تنظیمات نام فروشگاه، آدرس، مهر و امضا، لوگو، مهر فروشگاه و اطلاعات پرداخت را ثبت کنید. این اطلاعات روی نسخه چاپی و PDF فاکتور درج می‌شوند.</div><div class="modal-actions"><button class="btn" data-action="go-settings">تکمیل تنظیمات فاکتور</button><button class="btn outline" data-action="dismiss-setup-tip">بعداً</button></div>`);
   }
 
-  function renderBackup(){return `${pageHead('پشتیبان‌گیری، بازیابی و خروجی اکسل','ذخیره اطلاعات یا انتقال به دستگاه دیگر')}<div class="card"><h3 class="card-title">فایل پشتیبان کامل</h3><p class="small muted">این فایل شامل همه کسب‌وکارها، طرف حساب‌ها، کالاها، فاکتورها، دریافت‌ها، هزینه‌ها، گردش‌های انبار، واحدهای تبدیل و تنظیمات است و برای بازیابی در همین برنامه استفاده می‌شود.</p><div class="actions"><button class="btn" data-action="backup">⇩ دریافت فایل پشتیبان JSON</button><button class="btn secondary" data-action="share-backup">اشتراک‌گذاری فایل پشتیبان</button></div><button class="btn outline full" data-action="safety-copy">دریافت پشتیبان پیش از آخرین جایگزینی</button><hr class="section-sep"><button class="btn outline full" data-action="restore">انتخاب فایل و بازیابی پشتیبان</button><p class="tiny muted">بازیابی، اطلاعات فعلی برنامه را با اطلاعات داخل فایل جایگزین می‌کند. قبل از بازیابی، از اطلاعات فعلی هم پشتیبان بگیرید.</p></div>
+  function renderBackup(){return `${pageHead('پشتیبان‌گیری، بازیابی و خروجی اکسل','ذخیره اطلاعات یا انتقال به دستگاه دیگر')}<div class="card"><h3 class="card-title">فایل پشتیبان کامل</h3><p class="small muted">این فایل شامل همه کسب‌وکارها، طرف حساب‌ها، کالاها، فاکتورها، دریافت‌ها، هزینه‌ها، گردش‌های انبار، واحدهای تبدیل و تنظیمات است و برای بازیابی در همین برنامه استفاده می‌شود.</p><div class="actions"><button class="btn" data-action="backup">⇩ دریافت فایل پشتیبان JSON</button><button class="btn secondary" data-action="share-backup">اشتراک‌گذاری فایل پشتیبان</button></div><button class="btn outline full" data-action="safety-copy">دریافت پشتیبان پیش از آخرین جایگزینی</button><button class="btn outline full" data-action="account-copy">پشتیبان محلی حساب پیش از انتخاب نسخهٔ مهمان</button><hr class="section-sep"><button class="btn outline full" data-action="restore">انتخاب فایل و بازیابی پشتیبان</button><p class="tiny muted">بازیابی، اطلاعات فعلی برنامه را با اطلاعات داخل فایل جایگزین می‌کند. قبل از بازیابی، از اطلاعات فعلی هم پشتیبان بگیرید.</p></div>
     <div class="card"><h3 class="card-title">همگام‌سازی و پشتیبان‌گیری ابری</h3><p class="small muted">پس از تنظیم Cloudflare و ورود با حساب کاربری، هنگام باز شدن برنامه اطلاعات با فضای ابری مقایسه و همگام می‌شود. تغییرات جدید نیز هنگام باز بودن برنامه پس از ذخیره به فضای ابری ارسال می‌شوند. اجرای برنامه در پس‌زمینه یا وقتی بسته است لازم نیست.</p><div class="notice" id="cloud-status">${offlineSession?'جلسه آفلاین: دسترسی قبلاً تأیید شده و اطلاعات فقط روی این دستگاه ذخیره می‌شود.':cloudStatusText()}</div>${cloudUser?`<div class="actions" style="margin-top:9px"><button class="btn secondary" data-action="cloud-sync-now">همگام‌سازی اکنون</button><button class="btn outline" data-action="cloud-signout">خروج از حساب کاربری</button></div><div class="tiny muted" style="margin-top:8px">حساب فعال: ${escapeHtml(cloudUser.email||cloudUser.displayName||cloudUser.uid)}</div><div class="tiny muted" style="margin-top:5px;direction:ltr;text-align:left;overflow-wrap:anywhere">UID: ${escapeHtml(cloudUser.uid)} <button class="text-link" data-action="copy-cloud-uid">کپی شناسه</button></div>`:''}<p class="tiny muted" style="margin-top:10px">مجوز فعال این حساب برای ورود به کل برنامه لازم است. اگر اتصال اینترنت موقتاً قطع شود، پس از یک بار تأیید مجوز، می‌توانید از اطلاعات همین دستگاه به‌صورت آفلاین استفاده کنید. با اتصال دوباره، مجوز بررسی و در صورت فعال بودن همگام‌سازی انجام می‌شود.</p></div><div class="card"><h3 class="card-title">خروجی Excel</h3><p class="small muted">یک فایل Excel با برگه‌های جداگانه برای طرف حساب‌ها، کالاها، فاکتورها، ریز اقلام، دریافت‌ها، هزینه‌ها، موجودی فعلی، گردش انبار و اصلاح حساب تولید می‌شود.</p><div class="actions"><button class="btn" data-action="excel">ساخت فایل Excel</button><button class="btn secondary" data-action="share-excel">اشتراک‌گذاری Excel</button></div></div>
     <div class="card"><h3 class="card-title">چاپ یا PDF فاکتور</h3><p class="small muted">در فهرست فاکتورها یک فاکتور را باز کنید و گزینه چاپ را بزنید. در پنجره چاپ گوشی می‌توانید گزینه ذخیره به‌صورت PDF را انتخاب کنید.</p><button class="btn outline full" data-action="go-invoices">رفتن به فاکتورها</button></div>
     <div class="card"><h3 class="card-title">انتقال به گوشی دیگر</h3><ol class="small muted" style="padding-right:20px;margin-bottom:0"><li>در گوشی فعلی فایل پشتیبان را دریافت کنید.</li><li>فایل را به گوشی جدید منتقل کنید.</li><li>برنامه را در گوشی جدید باز کنید و «بازیابی پشتیبان» را بزنید.</li></ol></div>`;}
@@ -1002,7 +1064,7 @@
     scheduleDues();
     const ws=activeWs(); $('#workspace-caption').textContent=ws?.name||'مدیریت فروش و حساب طرف حساب‌ها';
     const profileMark=$('.brand-mark');if(profileMark)profileMark.innerHTML=data.profilePhoto?`<img src="${escapeHtml(data.profilePhoto)}" alt="پروفایل">`:'د';
-    $$('.nav-item').forEach(b=>{const activePage=['customer-detail','payments','transactions'].includes(page)?'dashboard':page;b.classList.toggle('active',b.dataset.page===activePage||(['products','expenses','settings','backup','checks','purchases','receivables','payables'].includes(page)&&b.dataset.page==='more'));});
+    $$('.nav-item').forEach(b=>{const activePage=['customer-detail','payments','transactions'].includes(page)?'dashboard':page==='purchases'?'invoices':page;b.classList.toggle('active',b.dataset.page===activePage||(['products','expenses','settings','backup','checks','receivables','payables'].includes(page)&&b.dataset.page==='more'));});
     if(page==='backup'){$('#main').innerHTML=renderBackup();return;}
     const pages={purchases:renderInvoices,receivables:renderDues,payables:renderDues,dashboard:renderDashboard,customers:renderCustomers,'customer-detail':renderCustomerDetail,products:renderProducts,inventory:renderInventory,invoices:renderInvoices,payments:renderPayments,expenses:renderExpenses,reports:renderReports,settings:renderSettings,checks:renderChecks,more:renderMore};
     $('#main').innerHTML=(pages[page]||renderDashboard)();
@@ -1090,9 +1152,10 @@
   }
   function setupPicker(select){
     if(select.dataset.ready)return;
-    const person=select.id==='invoice-customer',title=person?'طرف حساب جدید':'تعریف کالای جدید';
+    const person=select.name==='customerId',title=person?'طرف حساب جدید':'تعریف کالای جدید';
     const create=()=>person?openCustomerFromInvoice():openProductFromInvoice(select.closest('[data-line]'));
-    const empty=select.options.length===1;
+    if(person&&!select.querySelector('option[value=""]')){const old=select.value;select.add(new Option('انتخاب طرف حساب',''),0);select.value=old}
+    const empty=!Array.from(select.options).some(o=>o.value);
     select.dataset.ready='1';select.dataset.previous=select.value;
     select.add(new Option('＋ '+title,'__create__'),1);
     if(empty){
@@ -1102,6 +1165,14 @@
   }
   function refreshHints(){
     const f=$('#modal-root form');if(!f||!data||!['due-form','invoice-form','payment-form','expense-form','product-form','customer-form','stock-form','adjustment-form'].includes(f.id))return;
+    const person=f.querySelector('select[name=customerId]');if(person)setupPicker(person);
+    if(f.id==='payment-form'){
+      const check=f.elements.method.value==='چک'
+      f.elements.reference.closest('.field').hidden=!check
+      const area=$('#payment-invoice-area',f)
+      const linked=modalMode?.settlementId||activeWs().payments.find(x=>x.id===modalMode?.id)?.settlementId
+      area.closest('.field').hidden=!!linked||!area.querySelector('[data-invoice-allocation]')
+    }
     const val=n=>f.elements.namedItem(n)?.value||'',currency=activeWs().currency;
     const cash=n=>fmt(n)+' '+currency;
     for(const input of $$('input[type=number]',f)){
@@ -1116,7 +1187,12 @@
     }
     const grid=$('.form-grid',f);
     if(f.id==='customer-form'){
-      const amount=num(val('openingBalance')),name=val('name')||'طرف حساب';
+      const amount=num(val('openingBalance')),name=val('name').trim()||'طرف حساب';
+      const enabled=f.elements.hasOpening.checked;
+      const box=$('#opening-fields',f);box.hidden=!enabled;box.disabled=!enabled;
+      $('#opening-prompt',f).textContent='من با '+name+' مانده حساب دارم';
+      f.elements.openingType.options[0].textContent=name+' به ما بدهکار است';
+      f.elements.openingType.options[1].textContent='ما به '+name+' بدهکاریم';
       $('label[for=openingBalance]',f).textContent='مانده حساب با '+name+' از ابتدا';
       hint(f.elements.openingType.closest('.field'),amount?'در شروع حساب، '+cash(amount)+(val('openingType')==='credit'?' به '+name+' بدهکاریم.':' از '+name+' طلب داریم.'):'در شروع حساب، بدهی یا طلبی نداریم.');
     }
@@ -1127,8 +1203,9 @@
     }
     if(f.id==='product-form'){
       const base=val('baseUnit').trim()||'واحد پایه',result=productFactorsFromForm(f);
-      $('#base-cost-preview').previousElementSibling.textContent='قیمت خرید هر '+base+' (محاسبه خودکار)';
-      $('#base-sale-preview').previousElementSibling.textContent='قیمت فروش هر '+base+' (محاسبه خودکار)';
+      const suffixName=val('name').trim()?' ['+val('name').trim()+']':'';
+      $('#base-cost-preview').previousElementSibling.textContent='قیمت خرید هر ' +base+suffixName+' (محاسبه خودکار)';
+      $('#base-sale-preview').previousElementSibling.textContent='قیمت فروش هر ' +base+suffixName+' (محاسبه خودکار)';
       const service=val('itemKind')==='service';
       if(f.elements.initialUnit){
         const select=f.elements.initialUnit,box=select.closest('section'),current=select.value;
@@ -1184,13 +1261,13 @@
   }
   document.addEventListener('input',e=>{
     if(e.target.matches('[data-decimal]'))validateNumber(e.target);
-    if(e.target.matches('#invoice-customer,.line-product')&&e.target.value==='__create__')e.stopImmediatePropagation();
+    if(e.target.matches('select[name=customerId],.line-product')&&e.target.value==='__create__')e.stopImmediatePropagation();
   },true);
   document.addEventListener('change',e=>{
-    const t=e.target;if(!t.matches('#invoice-customer,.line-product'))return;
+    const t=e.target;if(!t.matches('select[name=customerId],.line-product'))return;
     if(t.value==='__create__'){
       e.stopImmediatePropagation();t.value=t.dataset.previous||'';
-      if(t.id==='invoice-customer')openCustomerFromInvoice();else openProductFromInvoice(t.closest('[data-line]'));
+      if(t.name==='customerId')openCustomerFromInvoice();else openProductFromInvoice(t.closest('[data-line]'));
     }else t.dataset.previous=t.value;
   },true);
   for(const name of ['change','input','click'])document.addEventListener(name,e=>{if(e.target.closest('#modal-root'))queueMicrotask(refreshHints)});
@@ -1215,8 +1292,10 @@
     const body=`<form id="customer-form"><div class="form-grid">${field('name','نام شخص یا فروشگاه',c.name||'','text',{required:true,span:true})}
       ${selectField('kind','نوع طرف حساب',[{value:'person',label:'شخص'},{value:'store',label:'فروشگاه'}],c.kind||'person')}
       ${field('phone','شماره تماس',c.phone||'','tel')}${field('address','آدرس',c.address||'','text',{span:true})}
+      <label class="opening-toggle span-2"><input type="checkbox" name="hasOpening" ${num(c.openingBalance)?"checked":""}><span id="opening-prompt"></span></label><fieldset class="span-2 form-grid" id="opening-fields" hidden disabled>
       ${field('openingBalance','مانده حساب از ابتدا',c.openingBalance||0,'number',{min:0})}${field('openingDate','تاریخ مانده حساب از ابتدا',c.openingDate||c.createdAt||today(),'date',{required:true})}${field('openingTime','ساعت مانده حساب از ابتدا',c.openingTime||'00:00','time',{required:true})}
       ${selectField('openingType','چه کسی بدهکار است؟',[{value:'debit',label:'طرف حساب به ما بدهکار است'},{value:'credit',label:'ما به طرف حساب بدهکاریم'}],c.openingType||'debit')}
+      </fieldset>
       <div class="field span-2"><label>توضیحات</label><textarea name="notes">${escapeHtml(c.notes||'')}</textarea></div></div>
       <div class="modal-actions"><button class="btn" type="submit">${customer?'ذخیره تغییرات':'ثبت طرف حساب'}</button><button class="btn outline" type="button" data-action="close-modal">انصراف</button></div></form>`;
     modal(customer?'ویرایش طرف حساب':'طرف حساب جدید',body);
@@ -1249,7 +1328,7 @@
     const costInput=num(form.elements.costPriceLarge?.value),saleInput=num(form.elements.priceLarge?.value);
     const costBase=costInput/entry.factor;
     const saleBase=saleMode==='margin'?costBase*(1+saleInput/100):saleInput/entry.factor;
-    const entryUnit=entry.name;
+    const entryUnit=entry.name+(form.elements.namedItem('name').value.trim()?' ['+form.elements.namedItem('name').value.trim()+']':'');
     unitName.textContent=`${entry.name} (هر ${fmt(entry.factor)} ${result.base})`;
     const costLabel=$('label[for="costPriceLarge"]',form),saleLabel=$('label[for="priceLarge"]',form);
     if(costLabel)costLabel.textContent=`قیمت خرید هر ${entryUnit}`;
@@ -1300,7 +1379,7 @@
   function resumeInvoiceModal(product=null,customer=null){
     const p=pendingInvoiceModal;if(!p)return;
     pendingInvoiceModal=null;modalMode=p.mode;$('#modal-root').replaceChildren(p.node);
-    if(customer){const s=$('#invoice-customer');s.add(new Option(customer.name,customer.id,true,true),2);s.dataset.previous=customer.id;s.hidden=false;s.required=true;s.parentNode.querySelector('.empty-create')?.remove()}
+    if(customer){const s=$('#modal-root select[name=customerId]');s.add(new Option(customer.name,customer.id,true,true),2);s.dataset.previous=customer.id;s.hidden=false;s.required=true;s.parentNode.querySelector('.empty-create')?.remove();s.dispatchEvent(new Event("change",{bubbles:true}))}
     if(product){
       for(const select of $$('.line-product')){select.add(new Option(product.name,product.id),2);select.hidden=false;select.parentNode.querySelector('.empty-create')?.remove()}
       const html=invoiceLinesHtml([{productId:product.id,unit:product.baseUnit,price:invoicePrice(product),qty:num($('.line-qty',p.target||document)?.value)||1}]);
@@ -1399,7 +1478,7 @@
       ${field('date','تاریخ دریافت',p.date||today(),'date',{required:true})}${field('time','ساعت',p.time||currentTime(),'time',{required:true})}${field('amount','مبلغ دریافتی',p.amount||'','number',{required:true,min:'1'})}
       ${selectField('method','روش دریافت',[{value:'نقدی',label:'نقدی'},{value:'کارت‌به‌کارت',label:'کارت‌به‌کارت'},{value:'واریز بانکی',label:'واریز بانکی'},{value:'چک',label:'چک'},{value:'سایر',label:'سایر'}],p.method||'واریز بانکی')}
       ${checkFields(p)}
-      ${field('reference','شماره چک / پیگیری',p.reference||'')}
+      ${field('reference','شماره چک',p.reference||'')}
       <div class="field span-2"><label>این مبلغ بابت کدام فاکتورهاست؟ (اختیاری)</label><div class="small muted">مبلغ دریافتی را وارد کنید. هر فاکتور انتخاب‌شده ابتدا کامل تسویه می‌شود؛ اگر مبلغ برای آخرین فاکتور کافی نباشد، فقط همان فاکتور به‌صورت جزئی پرداخت می‌شود و انتخاب فاکتورهای بعدی متوقف خواهد شد.</div><div id="payment-invoice-area">${paymentInvoiceSelectionHtml(customerId,p)}</div></div>
       <div class="field span-2"><label>توضیحات</label><textarea name="note">${escapeHtml(p.note||'')}</textarea></div></div>
       <div class="modal-actions"><button class="btn" type="submit">${payment?'ذخیره تغییرات':'ثبت دریافت وجه'}</button><button class="btn outline" type="button" data-action="close-modal">انصراف</button></div></form>`;
@@ -1554,11 +1633,11 @@
   async function handleAction(action,el){
     const ws=activeWs(),targetId=el?.dataset.id;
     switch(action){
-      case 'go-purchases':invoiceStart=invoiceEnd='';setPage('purchases');break;
+      case 'go-purchases':setPage('purchases');break;
       case 'add-purchase':openInvoiceForm(null,el.dataset.customer||'',true);break;
       case 'go-receivables':setPage('receivables');break;
       case 'go-payables':setPage('payables');break;
-      case 'add-due':if(!ws.customers.length){toast('ابتدا یک طرف حساب تعریف کنید.');openCustomerForm();break}openDue();break;
+      case 'add-due':openDue();break;
       case 'settle-due':startSettlement(dueRows().find(x=>x.source.id===targetId)?.source,page==='payables');break;
       case 'pay-purchase':startSettlement(invoiceById(targetId),true);break;
       case 'open-check':{
@@ -1597,6 +1676,7 @@
       case 'gate-signout':cloudLogout();break;
       case 'gate-copy-uid':{const copyUid=cloudUser?.uid||accessUid;if(copyUid)navigator.clipboard?.writeText(copyUid).then(()=>toast('شناسه کاربری کپی شد.')).catch(()=>toast('کپی شناسه انجام نشد.'));break;}
       case 'cloud-sync-now':syncWithCloud({startup:true});break;
+      case 'review-guest':if(!cloudSyncBusy)await syncWithCloud({startup:true,guest:true});break;
       case 'cloud-signout':cloudLogout();break;
       case 'copy-cloud-uid':if(cloudUser?.uid)navigator.clipboard?.writeText(cloudUser.uid).then(()=>toast('شناسه کاربری کپی شد.')).catch(()=>toast('کپی شناسه انجام نشد.'));break;
       case 'close-modal':if(pendingInvoiceModal)resumeInvoiceModal();else if(phraseCatalogReturn){phraseCatalogReturn=false;closeModal();openPhraseCatalog();}else closeModal();break;
@@ -1647,9 +1727,10 @@
       case 'apply-invoice-range':{const r=applyDateRangeFromInputs('invoice');if(!r)break;invoiceStart=r.start;invoiceEnd=r.end;render();break;}
       case 'clear-invoice-range':invoiceStart='';invoiceEnd='';render();break;
       case 'print-report':window.print();break;
+      case 'account-copy':
       case 'safety-copy':{
         const owner=accessUid,tx=db.transaction(STORE_NAME,'readonly');
-        const copies=await Promise.all(['currency','restore','conflict'].map(key=>new Promise((resolve,reject)=>{
+        const copies=await Promise.all((action==='account-copy'?['account']:['currency','restore','conflict']).map(key=>new Promise((resolve,reject)=>{
           const req=tx.objectStore(STORE_NAME).get('safety-'+key);
           req.onsuccess=()=>resolve(req.result?.value);req.onerror=()=>reject(req.error);
         })));
@@ -1696,12 +1777,14 @@
     })
   }
   async function resolveConflict(remote){
-    const source=data,epoch=syncEpoch,updated=data._meta?.updatedAt,stamp=v=>v?new Date(v).toLocaleString('fa-IR'):'نامشخص';
+    const source=data,epoch=syncEpoch,updated=data._meta?.updatedAt;
     cloudSyncReady=false;cloudStatus='paused';clearTimeout(cloudSyncTimer);
-    const decision=await choose('دو نسخه وجود دارد. نسخهٔ انتخاب‌شده جایگزین نسخهٔ دیگر خواهد شد. پیش از جایگزینی، پشتیبان روی این دستگاه ذخیره می‌شود.\nاین دستگاه: '+stamp(updated)+'\nفضای ابری: '+stamp(remote.updatedAt),[['cloud','استفاده از نسخهٔ ابری'],['device','استفاده از نسخهٔ این دستگاه'],['','فعلاً هیچ‌کدام']]);
+    const decision=await pickVersion(source,remote,false);
     if(source!==data||!decision||epoch!==syncEpoch||!sessionAllowedForCurrentTab()||data._meta?.updatedAt!==updated)return false;
     const latest=await window.DHCloud.loadSnapshot();
-    if(latest?.updatedAt!==remote.updatedAt||epoch!==syncEpoch||data?._meta?.updatedAt!==updated)return false;
+    if(latest?.updatedAt!==remote.updatedAt||epoch!==syncEpoch||data?._meta?.updatedAt!==updated){
+      toast('نسخه‌ها تغییر کردند. از بخش بیشتر دوباره همگام‌سازی کنید.');return false;
+    }
     await checkpoint('conflict',decision==='cloud'?data:remote.data);
     if(epoch!==syncEpoch||!sessionAllowedForCurrentTab()||data._meta?.updatedAt!==updated)return false;
     if(decision==='cloud'){await applyCloudData(remote);cloudStatus='synced'}else await uploadCloudData(remote.updatedAt);
@@ -1736,9 +1819,9 @@
     render();
   }
   async function uploadCloudData(override=0){if(window.DHCloud?.localGuest?.())return;
-    const timestamp=Date.now(),uidAtStart=accessUid,epochAtStart=syncEpoch;cloudStatus='syncing';if(page==='backup')render();
+    const uidAtStart=accessUid,epochAtStart=syncEpoch;cloudStatus='syncing';if(page==='backup')render();
     const sentAt=data._meta?.updatedAt;
-    await window.DHCloud.saveSnapshot(override?{...data,_meta:{...data._meta,lastSyncedCloudUpdatedAt:override}}:data,timestamp);
+    const timestamp=await writeSnapshot(override?{...data,_meta:{...data._meta,lastSyncedCloudUpdatedAt:override}}:data);
     if(epochAtStart!==syncEpoch||!accessGranted||accessUid!==uidAtStart)return;
     suppressCloudSync=true;try{data._meta={...(data._meta||{}),updatedAt:data._meta?.updatedAt===sentAt?timestamp:Math.max(timestamp+1,data._meta.updatedAt),lastSyncedCloudUpdatedAt:timestamp};await dbSave({touch:false,queue:false});}finally{suppressCloudSync=false;}
     if(data._meta.updatedAt>timestamp){cloudSyncReady=true;scheduleCloudSync();return}
@@ -1750,13 +1833,14 @@
     if(!window.DHCloud||!window.DHCloud.isConfigured()){cloudStatus='not-configured';return;}
     if(!navigator.onLine){cloudStatus='offline';return;}
     if(!cloudUser){cloudStatus='signed-out';return;}
-    if(cloudSyncBusy)return;cloudSyncBusy=true;const syncUid=cloudUser.uid, mySyncEpoch=syncEpoch;cloudStatus='checking';if(page==='backup')render();
+    if(cloudSyncBusy)return;const pending=options.guest||window.DHCloud.getPendingTrialUid?.();if(pending){cloudSyncReady=false;$('#app').inert=true}cloudSyncBusy=true;const syncUid=cloudUser.uid, mySyncEpoch=syncEpoch;cloudStatus='checking';if(page==='backup')render();
     try{
       const allowed=await window.DHCloud.checkAccess();
       if(!allowed){cloudStatus='not-authorized';cloudSyncReady=false;await lockApplication('revoked',{clearCache:true,uid:syncUid}).then(()=>startAccessWatch(syncUid));return;}
       if(mySyncEpoch!==syncEpoch||!accessGranted||accessUid!==syncUid)return;
       const remote=await window.DHCloud.loadSnapshot();
       if(mySyncEpoch!==syncEpoch||!accessGranted||accessUid!==syncUid)return;
+      if(pending&&await selectGuestVersion(remote,options.guest))return;
       if(!remote){await uploadCloudData();if(mySyncEpoch===syncEpoch&&accessGranted&&accessUid===syncUid)cloudSyncReady=true;return;}
       const localMeta=data._meta||{},localUpdated=Number(localMeta.updatedAt||0),base=Number(localMeta.lastSyncedCloudUpdatedAt||0),remoteUpdated=Number(remote.updatedAt||0);
       if(!base&&!hasBusinessData(data)&&hasBusinessData(remote.data)){await applyCloudData(remote);cloudStatus='synced';cloudSyncReady=true;return;}
@@ -1765,7 +1849,7 @@
         else if(!await resolveConflict(remote))return;
 
       } else {
-        const localChanged=localUpdated>base,cloudChanged=remoteUpdated>base;
+        const localChanged=localUpdated>base,cloudChanged=remoteUpdated!==base;
         if(localChanged&&cloudChanged){if(!await resolveConflict(remote))return;}
         else if(cloudChanged&&!localChanged){await checkpoint('conflict',data);if(mySyncEpoch!==syncEpoch||!sessionAllowedForCurrentTab()||data._meta?.updatedAt!==localUpdated)return;await applyCloudData(remote);cloudStatus='synced';}
         else if(localChanged&&!cloudChanged)await uploadCloudData();
@@ -1776,14 +1860,14 @@
       if(mySyncEpoch!==syncEpoch)return;
       console.error('Cloud sync error:',err);
       const code=String(err?.code||'');
-      if(code==='permission-denied')cloudStatus='rules-error';
+      if(pending)toast('همگام‌سازی کامل نشد. هر دو نسخه محفوظ‌اند. از بخش بیشتر دوباره تلاش کنید.');if(code==='stale-snapshot'){cloudSyncReady=false;cloudStatus='paused';toast('نسخهٔ ابری تغییر کرد. از بخش بیشتر دوباره همگام‌سازی کنید.')}else if(code==='permission-denied')cloudStatus='rules-error';
       else if(code==='trial-limit-reached'){cloudStatus='limit-reached';cloudSyncReady=false;const kind=['invoice','workspace','product'].find(k=>trialUsageCount(k)>=Number((window.DHCloud.getEntitlement()||{})[`${k}Limit`]))||'invoice';showTrialLimit(kind,Number((window.DHCloud.getEntitlement()||{})[`${kind}Limit`]||0));}
       else if(code==='access-denied'){cloudStatus='not-authorized';cloudSyncReady=false;await lockApplication('revoked',{clearCache:false,uid:syncUid}).then(()=>startAccessWatch(syncUid));}
       else if(!navigator.onLine||['unavailable','deadline-exceeded','network-request-failed'].includes(code))cloudStatus='offline';
       else cloudStatus='error';
       if(page==='backup')render();
     }
-    finally{if(mySyncEpoch===syncEpoch){cloudSyncBusy=false;if(page==='backup'&&accessGranted)render();}}
+    finally{if(mySyncEpoch===syncEpoch){cloudSyncBusy=false;$('#app').inert=false;if(accessGranted&&(page==='backup'||page==='more'||pending))render();}}
   }
   function scheduleCloudSync(){if(!cloudSyncReady||!cloudUser||suppressCloudSync)return;clearTimeout(cloudSyncTimer);cloudSyncTimer=setTimeout(()=>syncWithCloud({automatic:true}),1200);}
   async function initializeCloudSync(){
@@ -1855,11 +1939,15 @@
 
 
   async function submitForm(form){
-    for(const input of $$('[data-decimal]',form))if(!validateNumber(input)){input.reportValidity();return}
+    for(const input of $$('[data-decimal]',form))if(!input.matches(":disabled")&&!validateNumber(input)){input.reportValidity();return}
     if(!sessionAllowedForCurrentTab()){toast('دسترسی برنامه فعال نیست؛ اطلاعات ذخیره نشد.');return;}
     const submitEpoch=syncEpoch,ws=activeWs(),fd=new FormData(form),v=Object.fromEntries(fd.entries());for(const x of $$('[data-decimal][name]',form))v[x.name]=x.value.replace(/[٬,]/g,'');
     if(form.id==='due-form')return saveDue(v,ws);
     if(form.id==='customer-form'){
+      if(!v.hasOpening){
+        if(modalMode.id&&num(customerById(modalMode.id)?.openingBalance)&&!confirm('ماندهٔ قبلی از حساب این طرف حذف شود؟'))return;
+        Object.assign(v,{openingBalance:0,openingDate:jalaliInput(today()),openingTime:'00:00',openingType:'debit'});
+      }
       const openingDate=parseDateOrNotify(v.openingDate);if(!openingDate)return;const obj={id:modalMode.id||id(),openingDate,openingTime:v.openingTime||'00:00',name:v.name.trim(),kind:v.kind,phone:v.phone.trim(),address:v.address.trim(),openingBalance:num(v.openingBalance),openingType:v.openingType,notes:v.notes.trim(),createdAt:modalMode.id?(customerById(modalMode.id)?.createdAt||today()):today()};
       if(!obj.name)return toast("نام طرف حساب را وارد کنید.");if(modalMode.id)ws.customers=ws.customers.map(c=>c.id===obj.id?obj:c);else ws.customers.push(obj);const returnToInvoice=!!pendingInvoiceModal;closeModal();saveAndRender();if(returnToInvoice)resumeInvoiceModal(null,obj);toast('اطلاعات طرف حساب ذخیره شد.');
     } else if(form.id==='product-form'){
@@ -1907,7 +1995,7 @@
       recalcPaymentAllocationUI();
       const allocations=$$('[data-invoice-allocation]:checked',form).map(input=>({invoiceId:input.value,amount:num(input.dataset.allocated)})).filter(a=>a.amount>0);
       if(v.method!=='چک')v.dueDate='';
-      const allocationOrder=paymentAllocationSequence.filter(invoiceId=>allocations.some(a=>a.invoiceId===invoiceId));const obj={id:modalMode.id||id(),customerId:v.customerId,date:v.date,time:v.time||currentTime(),amount,method:v.method,dueDate:v.dueDate,reference:(v.reference||'').trim(),note:(v.note||'').trim(),allocations,allocationOrder};
+      const allocationOrder=paymentAllocationSequence.filter(invoiceId=>allocations.some(a=>a.invoiceId===invoiceId));const obj={id:modalMode.id||id(),customerId:v.customerId,date:v.date,time:v.time||currentTime(),amount,method:v.method,dueDate:v.dueDate,reference:v.method==='چک'?(v.reference||'').trim():activeWs().payments.find(p=>p.id===modalMode.id&&p.method!=='چک')?.reference||'',note:(v.note||'').trim(),allocations,allocationOrder};
       const prior=ws.payments.find(p=>p.id===obj.id);if(!addCheckInfo(obj,v,prior)||!attachSettlement(obj,prior))return;
       if(modalMode.id)ws.payments=ws.payments.map(p=>p.id===obj.id?obj:p);else ws.payments.push(obj);closeModal();saveAndRender();toast('دریافت وجه ثبت شد.');
     } else if(form.id==='stock-form'){
@@ -1937,6 +2025,7 @@
     const gateActions=['gate-back','gate-login-google','gate-retry','gate-signout','gate-copy-uid'];
     const insideProtectedUi=!!(event.target.closest('#app')||event.target.closest('#modal-root'));
     if(insideProtectedUi&&!gateActions.includes(actionName)&&!sessionAllowedForCurrentTab()){event.preventDefault();event.stopImmediatePropagation();return;}
+    if(event.target.matches('input[data-jalali-date]:not(:disabled)')){openJalaliCalendar(event.target.id);return;}
     if(actionEl){const action=actionName;if(action==='activate-workspace'){data.activeWorkspaceId=actionEl.dataset.id;page='dashboard';closeModal();saveAndRender();return;}if(action==='edit-category'||action==='delete-category'){handleAction(action,actionEl).catch(err=>{console.error(err);toast("عملیات کامل نشد. فضای ذخیره‌سازی را بررسی کنید.")});return;}handleAction(action,actionEl).catch(err=>{console.error(err);toast("عملیات کامل نشد. فضای ذخیره‌سازی را بررسی کنید.")});return;}
     // Clicks outside a dialog do not discard an in-progress form.
     // Calendar closes only through its explicit controls.
@@ -1969,7 +2058,7 @@
     if(target.id==='inventory-period'){inventoryPeriod=target.value;if(inventoryPeriod!=='custom'){inventoryStart='';inventoryEnd='';}render();return;}
     if(target.matches('[data-search]')){const pos=target.selectionStart;currentSearch=target.value;const y=window.scrollY;render();const input=$('[data-search]');if(input){input.focus();try{input.setSelectionRange(pos,pos);}catch(_){}}window.scrollTo(0,y);return;}
     if(target.matches('.line-qty,.line-price,.invoice-discount'))recalcInvoiceModal();
-    if(target.closest('#product-form')&&target.matches('[data-unit-factor],[data-unit-parent],[data-unit-name],input[name=baseUnit],input[name=priceLarge],input[name=costPriceLarge],select[name=priceEntryUnit],select[name=salePriceMode]')){if(target.matches('[data-unit-name],input[name=baseUnit]'))updateUnitParentOptions();updateProductPricePreview();}
+    if(target.closest('#product-form')&&target.matches('[data-unit-factor],[data-unit-parent],[data-unit-name],input[name=name],input[name=baseUnit],input[name=priceLarge],input[name=costPriceLarge],select[name=priceEntryUnit],select[name=salePriceMode]')){if(target.matches('[data-unit-name],input[name=baseUnit]'))updateUnitParentOptions();updateProductPricePreview();}
     if(target.closest('#payment-form')&&target.name==='amount')recalcPaymentAllocationUI();
     if(target.closest('#payment-form')&&target.matches('[data-invoice-allocation]')&&event.type==='change'){if(target.checked){if(!num(target.form.elements.amount?.value))target.checked=false;else if(!paymentAllocationSequence.includes(target.value))paymentAllocationSequence.push(target.value);}else paymentAllocationSequence=paymentAllocationSequence.filter(x=>x!==target.value);recalcPaymentAllocationUI();}
     if(target.name==='category'&&target.closest('#product-form')){const box=$('#new-category-field'),input=$('#new-category-name');if(box){box.hidden=target.value!=='__new__';if(!box.hidden)input?.focus();}}
