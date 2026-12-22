@@ -55,12 +55,12 @@ export function simulate(original:Row,workspace:string,ops:Row[],rid:string){
        summary='ثبت انتقال داخلی '+price(amount)+' از '+name+' به '+to.name+'، بدون جابه‌جایی واقعی بانکی'
      }
    }else if(kind==='product'){
-     if(w.products.some((p:Row)=>p.name===name))fail('نام کالا تکراری است.')
+     if(w.products.some((p:Row)=>!p.archived&&p.name===name))fail('نام کالا تکراری است.')
      const unit=str(o.unit,30)
      w.products.push({id,name,unit,baseUnit:unit,units:[{name:unit,factor:1}],price:positive(o.amount),costPrice:0,category:'',subcategory:'',notes:'',sku:''})
      summary='تعریف '+name+'، فروش هر '+unit+' '+price(o.amount)
    }else if(['in','out','sell'].includes(kind)){
-     const p=named(w.products,str(o.product)),unit=str(o.unit,30),u=p.units.find((x:Row)=>x.name===unit)
+     const p=named(w.products.filter((x:Row)=>!x.archived),str(o.product)),unit=str(o.unit,30),u=p.units.find((x:Row)=>x.name===unit)
      if(!u||!Number.isFinite(u.factor)||p.archived||p.service&&kind!=='sell'||!(u.factor>0)||!Number.isFinite(o.qty)||o.qty<=0)fail('کالا، تعداد یا واحد معتبر نیست.')
      const qty=o.qty,baseQty=qty*u.factor
      if(!Number.isFinite(baseQty)||!Number.isSafeInteger(Math.round(baseQty*1e6))||baseQty<=0)fail('مقدار معتبر نیست.')
@@ -96,7 +96,7 @@ export function simulate(original:Row,workspace:string,ops:Row[],rid:string){
      const customerId=named(w.customers,name).id,amount=positive(o.amount)
      if(kind==='receive')w.payments.push({...base,customerId,amount,method:'نقدی',allocations:[],allocationOrder:[],note:'',reference:'',dueDate:''})
      else w.adjustments.push({...base,customerId,amount,type:kind==='owe'?'credit':'debit',kind:kind==='pay'?'payout':'adjustment',reason:kind==='pay'?'پرداخت':'اصلاح مانده با دستیار',method:kind==='pay'?'نقدی':'',note:''})
-     summary=({receive:'دریافت نقدی از ',pay:'پرداخت نقدی به ',owe:'افزایش بدهی ما به ',debt:'افزایش طلب ما از '} as Row)[kind]+name+' '+price(amount)
+     summary=({receive:'دریافت نقدی از ',pay:'پرداخت نقدی به ',owe:'افزایش بدهی من به ',debt:'افزایش طلب من از '} as Row)[kind]+name+' '+price(amount)
    }
    summaries.push(date+' · '+summary)
  }

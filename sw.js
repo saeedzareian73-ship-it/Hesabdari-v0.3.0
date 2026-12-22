@@ -1,10 +1,10 @@
 /* Service Worker دفتر حساب: نسخهٔ GitHub Pages */
 const CACHE_PREFIX = 'daftar-hesab-';
-const CACHE_NAME = 'daftar-hesab-v17-pages';
+const CACHE_NAME = 'daftar-hesab-v18-pages';
 const CORE_FILES = [
-  './public/persian.js?v=17','./public/assistant.js?v=17',
-  './', './index.html', './public/styles.css?v=17', './public/app.js?v=17', './public/cloudflare-config.js?v=17',
-  './public/cloudflare-cloud.js?v=17', './manifest.webmanifest', './public/icon-192.png', './public/icon-512.png'
+  './public/persian.js?v=18','./public/assistant.js?v=18',
+  './', './index.html', './public/styles.css?v=18', './public/app.js?v=18', './public/cloudflare-config.js?v=18',
+  './public/cloudflare-cloud.js?v=18', './manifest.webmanifest', './public/icon-192.png', './public/icon-512.png'
 ];
 
 self.addEventListener('install', event => {
@@ -26,7 +26,7 @@ self.addEventListener('activate', event => {
 async function networkFirst(request) {
   const cache = await caches.open(CACHE_NAME);
   const url = new URL(request.url);
-  const configPath = new URL('./public/cloudflare-config.js?v=17', self.registration.scope).pathname;
+  const configPath = new URL('./public/cloudflare-config.js?v=18', self.registration.scope).pathname;
   try {
     const response = await fetch(new Request(request, { cache: url.pathname === configPath ? 'no-store' : 'no-cache' }));
     if (response?.ok) await cache.put(request, response.clone());

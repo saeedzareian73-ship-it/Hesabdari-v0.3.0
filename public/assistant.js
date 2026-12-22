@@ -114,7 +114,7 @@ async function open(api,start){
  }
  function read(kind,s,r){
    if(kind==='stock'){
-     const list=matches(ws().products.filter(x=>!x.service),s)
+     const list=matches(ws().products.filter(x=>!x.archived&&!x.service),s)
      if(!list.length)fail('نام دقیق کالا را بنویسید.')
      return list.map(x=>x.name+' · '+fmt(api.lookupStock(x))+' '+x.baseUnit).join('\n')
    }
@@ -140,7 +140,7 @@ async function open(api,start){
      const n=api.balance(c,r.end)
      const extra=active().some(x=>x.type==='summary')&&rows.length?'\nآخرین ثبت '+rows[0].text:''
      if(extra)ctx.last=rows[0]
-     return c.name+' · '+(n>0?'طلب ما '+money(n):n<0?'بدهی ما '+money(-n):'تسویه')+extra
+     return c.name+' · '+(n>0?'طلب من '+money(n):n<0?'بدهی من '+money(-n):'تسویه')+extra
    }
    if(kind==='history'&&/آخرین/.test(s))rows=rows.slice(0,1)
    if(kind==='report'){

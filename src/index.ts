@@ -50,7 +50,7 @@ async function snapshot(db: D1Database, uid: string) {
 }
 function countUsage(data: any) {
   const workspaces = Array.isArray(data?.workspaces) ? data.workspaces : [];
-  return { workspaces: workspaces.length, invoices: workspaces.reduce((n: number, w: any) => n + (Array.isArray(w.invoices) ? w.invoices.length : 0), 0), products: workspaces.reduce((n: number, w: any) => n + (Array.isArray(w.products) ? w.products.length : 0), 0) };
+  return { workspaces: workspaces.length, invoices: workspaces.reduce((n: number, w: any) => n + (Array.isArray(w.invoices) ? w.invoices.length : 0), 0), products: workspaces.reduce((n: number, w: any) => n + (Array.isArray(w.products) ? w.products.filter((p: any) => !p?.archived).length : 0), 0) };
 }
 const pagesOrigin = 'https://saeedzareian73-ship-it.github.io';
 async function pagesFetch(request: Request, bindings: Env) {

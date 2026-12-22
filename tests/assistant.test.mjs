@@ -109,6 +109,14 @@ test('real Worker handler denies anonymous and expired users, protects AI change
    const state=await worker.fetch(new Request('https://worker.test/api/entitlement',{headers:{authorization:'Bearer '+token,origin:'https://saeedzareian73-ship-it.github.io'}}),{DB,ADMIN_EMAIL:''})
    assert.equal((await state.json()).enabled,enabled)
  }
+ sql.prepare("UPDATE users SET approved=0,trial_started_at=? WHERE uid='u'").run(Date.now())
+ const trial=await read(DB,'u')
+ trial.data._meta.lastSyncedCloudUpdatedAt=trial.updatedAt
+ const products=trial.data.workspaces[0].products=Array.from({length:11},(_,i)=>({id:'trial-'+i}))
+ const saveTrial=()=>execute({data:trial.data,updatedAt:trial.updatedAt+10},true,'snapshot')
+ assert.equal((await saveTrial()).status,403)
+ products[0].archived=true
+ assert.equal((await saveTrial()).status,200)
 })
 
 test('stock, single-line sale, negative stock protection and isolated workspace',()=>{
@@ -122,6 +130,13 @@ test('stock, single-line sale, negative stock protection and isolated workspace'
  assert.deepEqual(data.workspaces[1],pair.workspaces[1])
  assert.throws(()=>simulate(data,'workspace',[sell],'another'))
  assert.equal(data.workspaces[0].invoices.length,1)
+ const retired=structuredClone(data)
+ retired.workspaces[0].products[0].archived=true
+ const recreated=simulate(retired,'workspace',[product,stock],'recreated').data.workspaces[0]
+ assert.equal(recreated.products.length,2)
+ assert.equal(recreated.stockMovements.at(-1).productId,recreated.products[1].id)
+ assert.equal(recreated.invoices[0].items[0].productId,recreated.products[0].id)
+ assert.throws(()=>simulate(data,'workspace',[product],'duplicate'))
   const bought=structuredClone(data)
   bought.workspaces[0].invoices.push({...bought.workspaces[0].invoices[0],id:'purchase',kind:'purchase'})
   assert.equal(simulate(bought,'workspace',[sell],'after-purchase').data.workspaces[0].invoices.length,3)

@@ -210,7 +210,6 @@ nav.bottom-nav{grid-template-columns:repeat(6,minmax(0,1fr));background:color-mi
 .nav-assistant{background:white;color:var(--green);font:inherit;font-weight:bold;font-size:clamp(11px,3vw,15px);border:1px solid rgba(var(--accent-rgb),.6);padding:0;min-height:44px;border-radius:12px;box-shadow:0 2px 6px #0001}
 .btn[data-action=add-expense],.btn[data-action=add-purchase],.quick-tile[data-action=add-expense]{background:var(--red);color:white}
 .quick-tile[data-action=add-expense] .quick-icon{color:var(--red)}
-.row-end .amount.stock-count{font-size:clamp(18px,4.9vw,22px);font-weight:800;display:block;margin-bottom:12px;line-height:1.55}
 .period-card .filter-line{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;margin:0}
 .period-card select{min-width:0;width:100%;max-width:none}
 .date-range-fields>div{min-width:0}
@@ -300,3 +299,19 @@ body label input:is([type=checkbox],[type=radio]),body .setting-row input[type=c
 
 .backup-buttons :is(.backup-uid,.card-title){grid-column:1/-1;overflow-wrap:anywhere}
 .kind-choice label{display:flex;align-items:center;gap:6px}
+
+.stock-heading{display:flex;align-items:baseline;gap:6px 14px;flex-wrap:wrap;overflow-wrap:anywhere}
+.stock-heading,.stock-heading .stock-count{font-size:clamp(18px,4.9vw,22px);font-weight:800;line-height:1.55}
+.stock-heading .stock-count{white-space:normal}
+.stock-item .row-main{flex:1 1 190px}
+.stock-item .row-end{display:flex;flex-wrap:wrap;gap:6px}
+.btn.stock-create{background:#e2f9ab;color:#344d09;border:1px solid #aac954}
+.settings-pair,.excel-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-block:10px}
+.settings-pair .btn,.excel-actions .btn{width:100%;min-width:0;white-space:normal;line-height:1.65;padding-inline:5px}
+.excel-actions .btn{background:#fffad9;color:#654f10;border:1px solid #e8db93}
+#invoice-lines .invoice-line+.invoice-line{border-top:3px solid #263630;margin-top:12px;padding-top:14px}
+#invoice-lines+[data-action=add-line]{margin:8px 0 16px}
+.home-tabs,.invoice-tabs{background:var(--bg);padding:4px;border-radius:14px}
+.home-tabs button:not(.active),.invoice-tabs button[aria-pressed=false]{background:var(--bg);border-color:transparent;color:color-mix(in srgb,var(--ink) 64%,var(--bg));box-shadow:none;font-weight:500}
+.home-tabs button.active,.invoice-tabs button[aria-pressed=true]{background:white;color:var(--green);font-weight:800;border:1px solid var(--green);box-shadow:0 2px 6px #173e301a}
+dialog.decision .btn.delete-confirm{color:white;background:#ad2835}
