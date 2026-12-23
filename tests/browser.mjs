@@ -30,7 +30,7 @@ await page.route('**/*',async r=>{
  return r.abort()
 })
 const click=s=>page.click(s),ai=k=>click('[data-ai="'+k+'"]'),send=async text=>{await page.fill('#message',text);await ai('send');await page.waitForTimeout(140)}
-const open=async()=>{await page.waitForSelector('.account-status-card');await page.waitForTimeout(330);await click('[data-page=more]');await click('[data-action=go-settings]');await click('#main [data-action=assistant]');await page.waitForSelector('.ai-panel')}
+const open=async()=>{await page.waitForSelector('.account-status-card,#ws-name');await page.waitForTimeout(330);await click('[data-page=more]');await click('[data-action=go-settings]');await click('#main [data-action=assistant]');await page.waitForSelector('.ai-panel')}
 const last=()=>page.locator('.ai-thread article').last().innerText()
 try{
  await page.goto('http://localhost/');await open()

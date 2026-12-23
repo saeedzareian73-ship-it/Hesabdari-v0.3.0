@@ -40,8 +40,7 @@ try{
   }
   return r.abort()
  })
- await p.goto(url);await ready();await p.waitForTimeout(500)
- if(await p.locator('[data-action=dismiss-setup-tip]').count())await act('dismiss-setup-tip')
+ await p.goto(url);await p.waitForSelector('#ws-name');await p.click('[data-page=dashboard]');await ready();await p.waitForTimeout(500)
  await p.click('#quick-add');await p.click('.quick-grid [data-action=add-customer]')
  await p.fill('#name','محلی')
  assert.equal(await p.isVisible('#opening-fields'),false)
@@ -120,7 +119,7 @@ try{
  await act('gate-login-google');await ready();await p.waitForSelector('.counterparty-main b')
  assert.equal(await p.innerText('.counterparty-main b'),'بازیابی')
  await leave();await p.waitForSelector('[data-action=gate-guest]:visible')
- await act('gate-guest');await ready();await more();await act('go-backup')
+ await act('gate-guest');await p.waitForSelector('#ws-name');await more();await act('go-backup')
  assert.equal(await p.locator('[data-action=restore]').count(),0)
  console.log('PASS profile, share, invalid file, cancel, restore, cloud sync, logout backup, guest isolation, reconnect and expiry')
  assert.deepEqual(errors,[])

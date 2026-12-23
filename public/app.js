@@ -144,7 +144,7 @@
   }
   function userDbName(uid){return `${DB_NAME}-${String(uid).replace(/[^a-zA-Z0-9_-]/g,'_')}`;}
   function readMainFrom(database){return new Promise((resolve,reject)=>{const tx=database.transaction(STORE_NAME,'readonly'),req=tx.objectStore(STORE_NAME).get('main');req.onsuccess=()=>resolve(req.result?.value||null);req.onerror=()=>reject(req.error);});}
-  async function openUserDatabase(uid){
+  async function openUserDatabase(uid,initialSetup=true){
     const requestEpoch=syncEpoch, databaseName=userDbName(uid);
     if(db){try{db.close();}catch(_){}db=null;}
     activeDatabaseUid=null;
@@ -173,6 +173,7 @@
     if(!stillCurrent()||db!==targetDb){targetDb.close();if(db===targetDb){db=null;data=null;}return false;}
     if(!data||!Array.isArray(data.workspaces)||!data.workspaces.length){
       const w=newWorkspace();data={activeWorkspaceId:w.id,workspaces:[w],_meta:{updatedAt:Date.now(),lastSyncedCloudUpdatedAt:null}};
+      if(initialSetup){page='settings';pageStack=[]}
     }
     data.workspaces=data.workspaces.map(cleanWorkspace);
     if(!data.workspaces.some(w=>w.id===data.activeWorkspaceId))data.activeWorkspaceId=data.workspaces[0].id;
@@ -290,7 +291,7 @@
     if(choice==='cloud')await applyCloudData(remote)
     else if(choice==='account')await uploadCloudData()
     else {
-      const version=structuredClone(guest)
+      const version=structuredClone(guest);version.workspaces=version.workspaces.map(cleanWorkspace)
       version._meta={...version._meta,lastSyncedCloudUpdatedAt:remote?.updatedAt||null}
       const saved=await writeSnapshot(version)
       if(!current())return true
@@ -329,18 +330,18 @@
         if(entitlement.trialActive){safeLocalSet(TRIAL_UID_KEY,user.uid);clearAuthorizedUid(user.uid);}
         else{cacheAuthorizedUid(user.uid);safeLocalRemove(TRIAL_UID_KEY);}
 
-        const opened=await openUserDatabase(user.uid);
+        const opened=await openUserDatabase(user.uid,!opts.firstLogin);
         if(!opened||attemptEpoch!==syncEpoch||accessUid!==user.uid)return false;
         offlineSession=false;cloudStatus='checking';showAuthorizedApp();
         startAccessWatch(user.uid);
         await syncWithCloud({startup:true,firstLogin:!!opts.firstLogin});
-        if(accessGranted&&accessUid===user.uid&&!window.DHCloud.restrictedGuest?.())maybeShowPrintSetupTip();
+
         return accessGranted&&accessUid===user.uid;
       }catch(err){
         if(attemptEpoch!==syncEpoch||accessUid!==user.uid)return false;
         console.error('Authorization check failed:',err);
         if(isNetworkError(err)&&(cachedAuthorizedUid()===user.uid||window.DHCloud.hasCachedTrialAccess?.(user.uid))){
-          const opened=await openUserDatabase(user.uid);if(!opened||attemptEpoch!==syncEpoch||accessUid!==user.uid)return false;
+          const opened=await openUserDatabase(user.uid,!opts.firstLogin);if(!opened||attemptEpoch!==syncEpoch||accessUid!==user.uid)return false;
           offlineSession=true;cloudSyncReady=false;cloudStatus='offline';showAuthorizedApp();startAccessWatch(user.uid);return true;
         }
         const mode=String(err?.code||'')==='permission-denied'?'rules-error':(isNetworkError(err)?'network':'rules-error');
@@ -395,20 +396,39 @@
     try{return await operation;}finally{if(reconnectPromise===operation)reconnectPromise=null;}
   }
   function newWorkspace(name='کسب‌وکار من'){
-    return {id:id(),name,currency:'تومان',createdAt:today(),categories:structuredClone(DEFAULT_CATEGORIES),customers:[],products:[],invoices:[],payments:[],expenses:[],adjustments:[],stockMovements:[],allowNegativeStock:false,inventorySort:'high',nextInvoiceNumber:1,invoiceProfile:{storeName:'',address:'',sellerStamp:'',sellerSignature:'',logo:'',stamp:'',paymentInfo:''},printSetupTipDismissed:false};
+    return {id:id(),name,currency:'تومان',createdAt:today(),categories:structuredClone(DEFAULT_CATEGORIES),customers:[],products:[],invoices:[],payments:[],expenses:[],adjustments:[],reminders:[],stockMovements:[],allowNegativeStock:false,inventorySort:'high',nextInvoiceNumber:1,invoiceProfile:{storeName:'',address:'',sellerStamp:'',sellerSignature:'',logo:'',stamp:'',paymentInfo:''}};
   }
   function activeWs(){ return data?.workspaces?.find(w=>w.id===data.activeWorkspaceId) || data?.workspaces?.[0] || null; }
   function cleanWorkspace(ws){
     const result={...newWorkspace(ws.name || 'کسب‌وکار من'),...ws};
-    for(const k of ['categories','customers','products','invoices','payments','expenses','adjustments','stockMovements']) if(!Array.isArray(result[k])) result[k]=[];
+    for(const k of ['categories','customers','products','invoices','payments','expenses','adjustments','reminders','stockMovements']) if(!Array.isArray(result[k])) result[k]=[];
+    separateReminders(result)
     if(typeof result.allowNegativeStock!=='boolean') result.allowNegativeStock=false;
     if(!['high','low','name'].includes(result.inventorySort))result.inventorySort='high';
     result.products=result.products.map(p=>({...p,baseUnit:p.baseUnit||p.unit||'عدد',units:Array.isArray(p.units)&&p.units.length?p.units:[{name:p.unit||'عدد',factor:1}]}));
     if(!result.currency) result.currency='تومان';
     result.invoiceProfile={storeName:'',address:'',sellerStamp:'',sellerSignature:'',logo:'',stamp:'',paymentInfo:'',...(result.invoiceProfile||{})};
-    if(typeof result.printSetupTipDismissed!=='boolean')result.printSetupTipDismissed=false;
+
     if(!result.nextInvoiceNumber) result.nextInvoiceNumber=result.invoices.length+1;
     return result;
+  }
+  // Versions before 1.8 kept manual reminders in the financial adjustments list.
+  function separateReminders(ws){
+    const legacy=ws.adjustments.filter(x=>x.kind==='due')
+    if(!legacy.length)return
+    const paid=new Map(legacy.map(x=>[x.id,0]))
+    const moved=new Set(ws.reminders.map(x=>x.id))
+    ws.adjustments=ws.adjustments.filter(x=>x.kind!=='due')
+    for(const entry of [...ws.payments,...ws.adjustments]){
+      if(paid.has(entry.settlementId))paid.set(entry.settlementId,paid.get(entry.settlementId)+num(entry.amount))
+    }
+    for(const x of legacy){
+      if(moved.has(x.id))continue
+      const {hiddenFromList,kind,...reminder}=x
+      reminder.muted=!!(x.muted||hiddenFromList||paid.get(x.id)>=num(x.amount)-1e-8)
+      ws.reminders.push(reminder)
+      moved.add(x.id)
+    }
   }
   function saveAndRender(){ if(!sessionAllowedForCurrentTab()){toast('نشست فعال نیست؛ برای ادامه دوباره وارد شوید.');return;}const epoch=syncEpoch;dbSave().then(()=>{if(epoch===syncEpoch&&sessionAllowedForCurrentTab())render();}).catch(err=>{console.error(err);if(accessGranted)toast('ذخیره اطلاعات با خطا روبه‌رو شد. از اطلاعات پشتیبان بگیرید.');}); }
   function toast(message){
@@ -536,19 +556,20 @@
     if(!day||!v.settleTime){toast('تاریخ و ساعت موعد تسویه را مشخص کنید.');return false}
     if(day<obj.date){toast('موعد تسویه نمی‌تواند پیش از تاریخ ثبت باشد.');return false}
     Object.assign(obj,{settleDate:day,settleTime:v.settleTime,muted:!!v.muted})
+    if(old?.reminderRemoved&&old.settleDate===day&&old.settleTime===v.settleTime)obj.reminderRemoved=true
     return true
   }
   function dueRows(){
     const w=activeWs(),rows=[]
     function push(source,payable,kind,title,amount){
       const check=kind==='check',day=check?source.dueDate||source.date:source.settleDate
-      if(!day)return
+      if(!day||source.reminderRemoved)return
       const time=(check?source.dueTime:source.settleTime)||'09:00'
       const name=title+' · '+(customerById(source.customerId)?.name||source.title||'')
       rows.push({source,side:payable?'payables':'receivables',name,kind,amount,day,time,when:day+'T'+time,done:check?!!source.cleared:amount<=1e-8})
     }
     for(const i of w.invoices)if(i.settleDate)push(i,purchase(i),'invoice',invoiceTitle(i)+' '+i.number,invoiceRemaining(i))
-    for(const a of w.adjustments)if(a.kind==='due')push(a,a.type==='credit','due',a.reason,Math.max(0,a.amount-linkedPaid(a.id)))
+    for(const a of w.reminders)push(a,a.type==='credit','due',a.reason,a.amount)
     for(const x of [...w.payments,...w.expenses,...w.adjustments])if(x.method==='چک'){
       const pay=!w.payments.includes(x)
       push(x,pay,'check',(pay?'چک صادرشده':'چک دریافتی')+(x.reference?' '+x.reference:''),x.amount)
@@ -558,49 +579,39 @@
   function dueDescription(x){
     return `<b>${escapeHtml(x.name)}</b><div class="row-sub">${dateFa(x.day)} · ساعت <bdi>${escapeHtml(x.time)}</bdi></div><strong class="${x.side==='payables'?'red':'green'}">${x.done?'تسویه شده':money(x.amount)}</strong>`
   }
-  function settlementRows(w,key){
-    return [...w.payments,...w.adjustments].filter(x=>x.settlementId===key)
+  const reminderNotice='این فهرست صرفاً برای یادآوری است. ثبت یا حذف یادآور هیچ تأثیری بر محاسبات و ماندهٔ حساب‌ها ندارد.'
+  function renderDues(){
+    const pay=page==='payables',rows=dueRows().filter(x=>x.side===page)
+    const title=pay?'بدهی':'طلب'
+    return `${pageHead(pay?'لیست بدهی‌ها':'لیست طلب‌ها','',button('ثبت یادآور '+title,'add-due',pay?'danger':''))}
+    <div class="card"><p class="reminder-notice">${reminderNotice}</p>
+      <label><input type="checkbox" id="system-alerts" ${systemEnabled()?'checked':''}> اعلان سیستمی روی این دستگاه</label>
+    </div>
+    ${rows.map(x=>{
+      const key=escapeHtml(x.source.id)
+      return `<article class="card due-row">${dueDescription(x)}
+        ${!x.done?muteBox(x):''}
+        <div class="actions">
+          ${x.kind==='due'?`<button class="text-link" data-action="edit-reminder" data-id="${key}">ویرایش یادآور</button>`:''}
+          <button class="text-link danger-link" data-action="delete-reminder" data-kind="${x.kind}" data-id="${key}">حذف</button>
+        </div></article>`
+    }).join('')||emptyBox('✓','یادآوری در این فهرست ثبت نشده است')}`
   }
-  async function changeDue(w,source,restore=false){
-    if(source?.kind!=='due'||!sessionAllowedForCurrentTab())return
+  async function deleteReminder(ws,kind,key){
+    const row=dueRows().find(x=>x.kind===kind&&x.source.id===key&&x.side===page)
+    if(!row)return
     const original=data,epoch=syncEpoch,revision=data._meta?.updatedAt
-    const current=()=>epoch===syncEpoch&&data===original&&sessionAllowedForCurrentTab()&&activeWs()===w&&revision===data._meta?.updatedAt
-    const person=customerById(source.customerId),pay=source.type==='credit'
-    const linked=settlementRows(w,source.id)
-    if(!person||linked.some(x=>x.customerId!==source.customerId||x.allocations?.length||
-      (pay?x.kind!=='payout'||!w.adjustments.includes(x):!w.payments.includes(x)))){
-      return toast('سندهای این مورد با طرف حساب یا نوع تسویه همخوانی ندارند. برای حفظ سوابق، تغییری انجام نشد.')
+    const current=()=>epoch===syncEpoch&&data===original&&sessionAllowedForCurrentTab()&&activeWs()===ws&&revision===data._meta?.updatedAt
+    const detail=kind==='invoice'?'فاکتور و ماندهٔ حساب تغییر نمی‌کنند.':kind==='check'?'چک و سند مالی آن حذف نمی‌شوند.':'ماندهٔ حساب تغییر نمی‌کند.'
+    if(!confirm('یادآور «'+row.name+'» برای تاریخ '+dateFa(row.day)+' ساعت '+row.time+' از فهرست حذف شود؟\n'+detail)||!current())return
+    const next=structuredClone(data),target=next.workspaces.find(w=>w.id===ws.id)
+    if(kind==='due')target.reminders=target.reminders.filter(x=>x.id!==key)
+    else{
+      const table=kind==='invoice'?'invoices':['payments','expenses','adjustments'].find(k=>ws[k].includes(row.source))
+      if(!table)return
+      target[table].find(x=>x.id===key).reminderRemoved=true
     }
-    const label=pay?'بدهی':'طلب',side=pay?'پرداخت':'دریافت',name=person.name
-    const title=label+(pay?' به ':' از ')+name+' بابت «'+source.reason+'»'
-    const total=sum(linked.map(x=>num(x.amount))),remaining=num(source.amount)-total
-    const before=customerBalance(person),after=before+(pay?remaining:-remaining)
-    const impact='مانده حساب با '+name+' پیش از حذف کامل، '+balanceLabel(before)+'\nمانده پس از حذف کامل، '+balanceLabel(after)
-    const checks=linked.filter(x=>x.method==='چک')
-    const warning=checks.length?'\n'+fmt(checks.length)+' چک مرتبط و یادآورهای آن‌ها نیز از برنامه پاک می‌شوند. حذف در برنامه چک بانکی را باطل نمی‌کند.':''
-    let action='restore'
-    if(!restore){
-      const lines=linked.map((x,i)=>fmt(i+1)+'٫ '+side+' '+money(x.amount)+' در '+dateFa(x.date)+' · '+(x.method||'')+
-        (x.reference?' · شماره '+x.reference:'')+(x.method==='چک'&&x.dueDate?' · سررسید '+dateFa(x.dueDate):''))
-      const message=[title+' در '+dateFa(source.date),'مبلغ اولیه '+money(source.amount),
-        ...lines,linked.length?'جمع '+side+'‌ها '+money(total):'هنوز '+side+'ی ثبت نشده است.',
-        'باقی‌مانده '+money(remaining),'',impact,
-        'پنهان کردن، سوابق مالی و یادآورها را تغییر نمی‌دهد. حذف کامل، این '+label+' و '+(linked.length?'همهٔ '+side+'‌های بالا را':'سابقه‌اش را')+' پاک می‌کند.'+warning].join('\n')
-      action=await choose(message,[['','انصراف'],source.hiddenFromList?['restore','برگرداندن به فهرست']:['hide','فقط پنهان کردن از فهرست'],['delete',linked.length?'حذف کامل همراه تسویه‌ها':'حذف کامل']])
-      if(!action||!current())return
-      if(action==='delete'){
-        const question='آیا از حذف کامل '+title+' به مبلغ '+money(source.amount)+(linked.length?' و '+fmt(linked.length)+' '+side+' مرتبط به مجموع '+money(total):'')+' اطمینان دارید؟\n'+impact+warning+'\nاین کار قابل بازگشت نیست.'
-        if(await choose(question,[['','انصراف'],['delete','تأیید حذف کامل']])!=='delete')return
-      }
-    }
-    if(!current())return
-    const next=structuredClone(data),target=next.workspaces.find(x=>x.id===w.id)
-    if(action==='delete'){
-      target.adjustments=target.adjustments.filter(x=>x.id!==source.id&&x.settlementId!==source.id)
-      target.payments=target.payments.filter(x=>x.settlementId!==source.id)
-    }else target.adjustments.find(x=>x.id===source.id).hiddenFromList=action==='hide'
     next._meta={...data._meta,updatedAt:Math.max(Date.now(),num(revision)+1)}
-    // The source and its settlements share a single version-checked IndexedDB write.
     $('#app').inert=true
     try{
       await new Promise((resolve,reject)=>{
@@ -611,58 +622,35 @@
         }
         tx.oncomplete=resolve;tx.onabort=reject
       })
-    }catch{if(current())toast('تغییری ثبت نشد. صفحه را تازه کنید و فضای ذخیره‌سازی را بررسی کنید.');return}
+    }catch{if(current())toast('یادآور حذف نشد. صفحه را تازه کنید و فضای ذخیره‌سازی را بررسی کنید.');return}
     finally{if(epoch===syncEpoch)$('#app').inert=false}
     if(!current())return
     data=next
     if(cloudSyncReady)scheduleCloudSync()
     render()
-    toast(action==='hide'?'از فهرست پنهان شد. ماندهٔ حساب تغییر نکرد.':action==='restore'?'به فهرست برگشت.':label+(linked.length?' و تسویه‌های مرتبط':'')+' حذف شد.')
+    toast('یادآور حذف شد.')
   }
-  function hiddenDues(rows){
-    if(!rows.length)return ''
-    return `<details class="card hidden-dues"><summary>موارد پنهان‌شده (${fmt(rows.length)})</summary>
-      ${rows.map(x=>`<div class="list-row"><div class="row-main">${dueDescription(x)}</div>
-      <button class="btn secondary" data-action="restore-due" data-id="${escapeHtml(x.source.id)}">برگرداندن به فهرست</button></div>`).join('')}</details>`
-  }
-  function renderDues(){
-    const pay=page==='payables',all=dueRows().filter(x=>x.side===page)
-    const hidden=[],rows=[]
-    for(const x of all)(x.kind==='due'&&x.source.hiddenFromList?hidden:rows).push(x)
-    const label=pay?'بدهی':'طلب'
-    return `${pageHead(pay?'لیست بدهی‌ها':'لیست طلب‌ها','فاکتورهای موعددار، چک‌ها و موارد دستی',button('ثبت '+label+' جدید','add-due',pay?'danger':''))}
-    <div class="card"><label><input type="checkbox" id="system-alerts" ${systemEnabled()?'checked':''}> اعلان سیستمی روی این دستگاه</label>
-    <p class="small">با باز شدن برنامه و هنگام کار، موعدها بررسی می‌شوند. اعلان به مجوز مرورگر نیاز دارد. مبلغ چک قبلاً در حساب ثبت شده است.</p></div>
-    ${rows.map(x=>{
-      const key=escapeHtml(x.source.id)
-      const btn=(action,title)=>`<button class="text-link" data-action="${action}" data-id="${key}">${title}</button>`
-      return `<article class="card due-row">${dueDescription(x)}
-        ${!x.done?muteBox(x):''}
-        <div class="actions">${x.kind==='check'?btn('check-clear',x.done?'لغو تسویه':'چک تسویه شد')+btn('open-check','ویرایش چک'):
-        (x.kind==='invoice'?btn('view-invoice','نمایش فاکتور'):btn('edit-adjustment','ویرایش')+btn('delete-adjustment','حذف یا پنهان کردن'))+
-        (!x.done?btn('settle-due',pay?'ثبت پرداخت':'ثبت دریافت'):'')}</div></article>`
-    }).join('')||emptyBox('✓','موردی برای نمایش وجود ندارد')}${hiddenDues(hidden)}`
-  }
+
   function muteBox(x){return `<label class="mute-box"><input type="checkbox" data-mute="${escapeHtml(x.source.id)}" ${x.source.muted?'checked':''}> این مورد را یادآوری نکن</label>`}
   function openDue(x={}){
     const pay=x.id?x.type==='credit':page==='payables'
     modalMode={kind:'due',id:x.id,pay}
-    modal((x.id?'ویرایش ':'ثبت ')+(pay?'بدهی':'طلب'),`<form id="due-form"><div class="form-grid">
+    modal((x.id?'ویرایش ':'ثبت ')+'یادآور '+(pay?'بدهی':'طلب'),`<form id="due-form"><div class="form-grid">
     ${selectField('customerId','طرف حساب',[{value:'',label:'انتخاب طرف حساب'},...activeWs().customers.map(c=>({value:c.id,label:c.name}))],x.customerId||'',true)}
     ${field('date','تاریخ ثبت',x.date||today(),'date') }${field('time','ساعت ثبت',x.time||currentTime(),'time',{required:true})}
     ${field('amount','مبلغ',x.amount||'','number',{min:0.000001,required:true})}
     ${field('reason','شرح',x.reason||(pay?'بدهی':'طلب'),'text',{required:true})}</div>
-    ${deadlineFields(x,false)}<p class="notice">این ثبت ماندهٔ حساب را تغییر می‌دهد. برای فاکتور یا چک ثبت‌شده، مورد تکراری نسازید.</p>
+      ${deadlineFields(x,false)}<p class="reminder-notice">${reminderNotice}</p>
     <div class="modal-actions"><button class="btn" type="submit">ذخیره</button></div></form>`)
   }
   function saveDue(v,ws){
     const date=parseDateOrNotify(v.date),amount=num(v.amount)
     if(!date||!customerById(v.customerId)||!v.reason.trim()||amount<=0)return toast('طرف حساب، تاریخ، مبلغ و شرح را کامل کنید.')
-    const old=ws.adjustments.find(a=>a.id===modalMode.id)
-    if(old&&linkedPaid(old.id)&&(amount<linkedPaid(old.id)||old.customerId!==v.customerId))return toast('برای این مورد '+money(linkedPaid(old.id))+' تسویه ثبت شده است. طرف حساب را تغییر ندهید و مبلغ را کمتر از جمع تسویه‌ها وارد نکنید.')
-    const obj={id:old?.id||id(),kind:'due',type:modalMode.pay?'credit':'debit',customerId:v.customerId,reason:v.reason.trim(),date,time:v.time,amount}
+    const old=ws.reminders.find(a=>a.id===modalMode.id)
+
+    const obj={id:old?.id||id(),type:modalMode.pay?'credit':'debit',customerId:v.customerId,reason:v.reason.trim(),date,time:v.time,amount}
     if(!setDeadline(obj,{...v,withDeadline:true},old))return
-    if(old)Object.assign(old,obj);else ws.adjustments.push(obj)
+    if(old)Object.assign(old,obj);else ws.reminders.push(obj)
     closeModal();saveAndRender()
   }
   function alertKey(){return 'dh.notifications.'+accessUid+'.'+activeWs().id}
@@ -687,7 +675,9 @@
       for(const x of pending)notified.add(scope+x.source.id+x.when)
       navigator.serviceWorker.ready.then(reg=>{
         if(!accessGranted||!sessionAllowedForCurrentTab()||scope!==alertKey()||!systemEnabled())return
-        return reg.showNotification('دفتر حساب',{body:'موعد تسویه '+fmt(pending.length)+' مورد فرا رسیده است.',tag:'dh-due',icon:'./public/icon-192.png'})
+        const live=dueRows().filter(x=>!x.done&&!x.source.muted&&pending.some(y=>y.source.id===x.source.id&&y.when===x.when))
+        if(!live.length)return
+        return reg.showNotification('دفتر حساب',{body:'موعد تسویه '+fmt(live.length)+' مورد فرا رسیده است.',tag:'dh-due',icon:'./public/icon-192.png'})
       }).catch(()=>toast('اعلان سیستم ارسال نشد. مجوز اعلان را بررسی کنید.'))
     }
     if(!due.length)return
@@ -732,32 +722,27 @@
     obj.dueDate=day;obj.dueTime=v.dueTime
     if(old?.method==='چک'&&old.dueDate===day&&(old.dueTime||'09:00')===v.dueTime){
       obj.muted=old.muted;obj.cleared=old.cleared
+      if(old.reminderRemoved)obj.reminderRemoved=true
     }
     return true
   }
-  function startSettlement(source,paid){
-    if(!source)return
-    const remaining=source.items?invoiceRemaining(source):source.amount-linkedPaid(source.id)
+  function startPurchasePayment(invoice){
+    if(!invoice||!purchase(invoice))return
+    const remaining=invoiceRemaining(invoice)
     if(remaining<=0)return
-    if(paid)openAdjustmentForm(source.customerId,null,true)
-    else openPaymentForm(null,source.customerId)
-    const f=$('#modal-root form')
-    f.elements.amount.value=remaining
-    if(!paid&&source.items){
-      const box=$$('[data-invoice-allocation]',f).find(b=>b.value===source.id)
-      if(box){box.checked=true;recalcPaymentAllocationUI()}
-    }else{
-      modalMode.settlementId=source.id
-      if(paid)f.elements.reason.value='تسویه '+(source.items?invoiceTitle(source)+' '+source.number:source.reason)
-      else $('#payment-invoice-area').closest('.field').hidden=true
-    }
+    openAdjustmentForm(invoice.customerId,null,true)
+    const form=$('#modal-root form')
+    modalMode.settlementId=invoice.id
+    form.elements.amount.value=remaining
+    form.elements.reason.value='تسویه '+invoiceTitle(invoice)+' '+invoice.number
     refreshHints()
   }
+
   function attachSettlement(obj,old){
     obj.createdAt=old?.createdAt||new Date().toISOString()
-    const key=old?.settlementId||modalMode.settlementId
+    const key=modalMode.settlementId||(old?.settlementId&&invoiceById(old.settlementId)?old.settlementId:'')
     if(!key)return true
-    const target=invoiceById(key)||activeWs().adjustments.find(a=>a.id===key)
+    const target=invoiceById(key)
     if(!target||target.customerId!==obj.customerId||obj.amount+linkedPaid(key,obj.id)>(target.total??target.amount)+1e-8||obj.allocations?.length){
       toast('طرف حساب، مبلغ باقی‌مانده و ارتباط با سند تسویه را بررسی کنید.');return false
     }
@@ -812,7 +797,7 @@
     const rows=ws.customers.map(c=>{
       const start=all?0:balanceAt(c,w.start,true),end=balanceAt(c,w.end);
       const dif=end-start;
-      const events=[...ws.invoices.filter(x=>x.customerId===c.id).map(x=>[x.date,invoiceTitle(x),x.total]),...ws.payments.filter(x=>x.customerId===c.id).map(x=>[x.date,'دریافت',x.amount]),...ws.adjustments.filter(x=>x.customerId===c.id).map(x=>[x.date,x.kind==='due'?(x.type==='credit'?'بدهی':'طلب'):x.kind==='payout'?'پرداخت':x.type==='credit'?'اصلاح به نفع طرف حساب':'اصلاح به نفع من',x.amount]),[(c.openingDate||c.createdAt||'').slice(0,10),'مانده حساب با '+c.name+' از ابتدا '+(c.openingType==='credit'?'(بدهی من)':'(طلب من)'),c.openingBalance]].filter(([d,,v])=>num(v)&&d>=w.start&&d<=w.end);
+      const events=[...ws.invoices.filter(x=>x.customerId===c.id).map(x=>[x.date,invoiceTitle(x),x.total]),...ws.payments.filter(x=>x.customerId===c.id).map(x=>[x.date,'دریافت',x.amount]),...ws.adjustments.filter(x=>x.customerId===c.id).map(x=>[x.date,x.kind==='payout'?'پرداخت':x.type==='credit'?'اصلاح به نفع طرف حساب':'اصلاح به نفع من',x.amount]),[(c.openingDate||c.createdAt||'').slice(0,10),'مانده حساب با '+c.name+' از ابتدا '+(c.openingType==='credit'?'(بدهی من)':'(طلب من)'),c.openingBalance]].filter(([d,,v])=>num(v)&&d>=w.start&&d<=w.end);
       return {start,end,dif,events,detail:['',c.name,namedBalance(dif,c),events.sort((a,b)=>a[0].localeCompare(b[0])).map(([d,t,v])=>dateFa(d)+' · '+t+' · '+money(v)).join('    ◆    ◆    ')]}
     });
     const receivable=sum(rows.map(x=>Math.max(0,x.dif))),payable=sum(rows.map(x=>Math.max(0,-x.dif)));
@@ -824,8 +809,6 @@
 
     const heading=all?'مانده حساب‌ها تا امروز':'نتیجه حساب‌ها در بازه زمانی انتخابی';
     const label=all?(net>0?'خالص طلب من':net<0?'خالص بدهی من':'خالص صفر'):net>0?'خالص طلب من (در بازه زمانی انتخابی)':net<0?'خالص بدهی من (در بازه زمانی انتخابی)':'بدون تغییر خالص';
-
-
 
     const details=(title,filter)=>drill(title,rows.filter(filter).map(x=>x.detail));
     return `<div class="card account-status-card"><div class="account-status-head"><div><b>${heading}</b><div class="row-sub">${all?escapeHtml(activeWs().name):dateFa(w.start)+' تا '+dateFa(w.end)}</div></div><div class="account-status-value" ${details(heading,x=>x.events.length||x.dif)}><b>${money(Math.abs(net))}</b><span>${label}</span></div></div>
@@ -898,7 +881,7 @@
       ${renderAccountStatusCard()}
       <div class="home-tabs"><button class="${homeTab==='counterparties'?'active':''}" data-action="home-tab-counterparties">طرف حساب‌ها</button><button class="${homeTab==='transactions'?'active':''}" data-action="home-tab-transactions">تراکنش‌ها</button></div>
       ${homeTab==='transactions'?renderTransactionsTab():renderCounterpartiesTab()}
-      ${!ws.printSetupTipDismissed?`<div class="notice setup-reminder">برای درج مشخصات فروشگاه، لوگو، مهر و اطلاعات پرداخت در نسخه چاپی فاکتور، یک‌بار بخش تنظیمات را تکمیل کنید. <button class="text-link" data-action="go-settings">رفتن به تنظیمات</button></div>`:''}`;
+      `;
   }
 
   function renderCustomers(){ homeTab='counterparties'; return renderDashboard(); }
@@ -906,7 +889,7 @@
   function customerTransactionActions(t,c){
     if(t.type==='invoice')return `<button class="text-link" data-action="view-invoice" data-id="${t.id}">مشاهده</button><button class="text-link" data-action="edit-invoice" data-id="${t.id}">ویرایش</button><button class="text-link danger-link" data-action="delete-invoice" data-id="${t.id}">حذف</button>`;
     if(t.type==='payment')return `<button class="text-link" data-action="edit-payment" data-id="${t.id}">ویرایش</button><button class="text-link danger-link" data-action="delete-payment" data-id="${t.id}">حذف</button>`;
-    if(t.type==='adjustment')return `<button class="text-link" data-action="edit-adjustment" data-id="${t.id}">ویرایش</button><button class="text-link danger-link" data-action="delete-adjustment" data-id="${t.id}">${t.kind==='due'?'حذف یا پنهان کردن':'حذف'}</button>`;
+    if(t.type==='adjustment')return `<button class="text-link" data-action="edit-adjustment" data-id="${t.id}">ویرایش</button><button class="text-link danger-link" data-action="delete-adjustment" data-id="${t.id}">حذف</button>`;
     if(t.type==='opening')return `<button class="text-link" data-action="edit-customer" data-id="${c.id}">ویرایش مانده حساب با ${escapeHtml(c.name)} از ابتدا</button>`;
     return '';
   }
@@ -914,7 +897,7 @@
     tx.push({date:c.openingDate||c.createdAt||today(),time:c.openingTime||'',type:'opening',title:'مانده حساب با '+c.name+' از ابتدا',amount:(c.openingType==='credit'?-1:1)*Number(c.openingBalance||0)});
     ws.invoices.filter(i=>i.customerId===c.id).forEach(i=>tx.push({date:i.date,time:i.time||'',type:'invoice',createdAt:i.createdAt,title:`${invoiceTitle(i)} ${i.number}`,amount:invoiceEffect(i),id:i.id}));
     ws.payments.filter(p=>p.customerId===c.id).forEach(p=>tx.push({date:p.date,time:p.time||'',createdAt:p.createdAt,type:'payment',title:p.method==='چک'?`دریافت چک${p.dueDate?' · سررسید '+dateFa(p.dueDate):''}`:'دریافت وجه',amount:-p.amount,id:p.id}));
-    ws.adjustments.filter(a=>a.customerId===c.id).forEach(a=>tx.push({date:a.date,time:a.time||'',createdAt:a.createdAt,kind:a.kind,type:'adjustment',title:(a.kind==='payout'?'پرداخت به طرف حساب · '+a.method:a.kind==='due'?(a.type==='credit'?'بدهی':'طلب'):'اصلاح مانده')+' · '+a.reason,amount:(a.type==='credit'?-1:1)*a.amount,id:a.id}));
+    ws.adjustments.filter(a=>a.customerId===c.id).forEach(a=>tx.push({date:a.date,time:a.time||'',createdAt:a.createdAt,kind:a.kind,type:'adjustment',title:(a.kind==='payout'?'پرداخت به طرف حساب · '+a.method:'اصلاح مانده')+' · '+a.reason,amount:(a.type==='credit'?-1:1)*a.amount,id:a.id}));
     tx.sort((a,b)=>a.date.localeCompare(b.date)||(a.time||'').localeCompare(b.time||'')||String(a.createdAt||'').localeCompare(b.createdAt||'')); let running=0; tx.forEach(t=>{running+=t.amount;t.balance=running;});
     return tx;
   }
@@ -1105,7 +1088,7 @@
 
   }
   function renderMore(){return `${pageHead('بخش‌های دیگر','مدیریت ابزارها و تنظیمات')}<div class="quick-grid">
-      <button class="quick-tile" data-action="go-receivables"><span class="quick-icon" aria-hidden="true">↙</span><span><b>لیست طلب‌ها</b><small>موعد دریافت</small></span></button><button class="quick-tile" data-action="go-payables"><span class="quick-icon" aria-hidden="true">↗</span><span><b>لیست بدهی‌ها</b><small>موعد پرداخت</small></span></button>
+      <button class="quick-tile" data-action="go-receivables"><span class="quick-icon" aria-hidden="true">↙</span><span><b>لیست طلب‌ها</b><small>(صرفاً جهت یادآوری طلب‌های شما)</small></span></button><button class="quick-tile" data-action="go-payables"><span class="quick-icon" aria-hidden="true">↗</span><span><b>لیست بدهی‌ها</b><small>(صرفاً جهت یادآوری بدهی‌های شما)</small></span></button>
     <button class="quick-tile" data-action="go-products"><span class="quick-icon">▦</span><span><b>لیست کالاها و خدمات</b><small>تعریف کالا و دسته‌بندی</small></span></button>
 
     <button class="quick-tile" data-action="go-expenses"><span class="quick-icon">−</span><span><b>هزینه‌ها</b><small>ثبت مخارج</small></span></button>
@@ -1162,7 +1145,7 @@
 
   function openResetDialog(){
     const ws=activeWs();
-    modal('پاک کردن کل اطلاعات برنامه',`<div class="notice">اطلاعات مالی و کالاهای گزینه انتخاب‌شده پاک می‌شوند. پیش از ادامه، در صورت نیاز فایل پشتیبان بگیرید.</div><div class="field"><label><input type="radio" name="reset-scope" value="active" checked> فقط کسب‌وکار فعال: ${escapeHtml(ws?.name||'')}</label></div><div class="field"><label><input type="radio" name="reset-scope" value="all"> همه کسب‌وکارها و سوابق این حساب</label></div><div class="modal-actions"><button class="btn danger" data-action="reset-confirm">ادامه و تأیید نهایی</button><button class="btn outline" data-action="close-modal">انصراف</button></div>`);
+    modal('پاک کردن کل اطلاعات برنامه',`<div class="notice">اطلاعات مالی، کالاها و یادآورهای گزینه انتخاب‌شده پاک می‌شوند. پیش از ادامه، در صورت نیاز فایل پشتیبان بگیرید.</div><div class="field"><label><input type="radio" name="reset-scope" value="active" checked> فقط کسب‌وکار فعال: ${escapeHtml(ws?.name||'')}</label></div><div class="field"><label><input type="radio" name="reset-scope" value="all"> همه کسب‌وکارها و سوابق این حساب</label></div><div class="modal-actions"><button class="btn danger" data-action="reset-confirm">ادامه و تأیید نهایی</button><button class="btn outline" data-action="close-modal">انصراف</button></div>`);
   }
   async function performAccountingReset(){
     const scope=$('input[name="reset-scope"]:checked', $('#modal-root'))?.value||'active';
@@ -1171,7 +1154,7 @@
     if(!confirm(scope==='all'?`تمام اطلاعات ${count} کسب‌وکار و سوابق مالی این حساب برای همیشه پاک شود؟`:`تمام اطلاعات کسب‌وکار «${name}» و سوابق مالی آن برای همیشه پاک شود؟`))return;
     if(scope==='all'){const fresh=newWorkspace();data.workspaces=[fresh];data.activeWorkspaceId=fresh.id;}
     else{const fresh=newWorkspace(name);fresh.currency=currency;data.workspaces=data.workspaces.map(w=>w.id===old.id?fresh:w);data.activeWorkspaceId=fresh.id;}
-    closeModal();page='dashboard';homeTab='counterparties';selectedCustomerId=null;pageStack=[];await dbSave();render();toast('اطلاعات انتخاب‌شده از ابتدا تنظیم شد.');
+    closeModal();page=scope==='all'||data.workspaces.length===1?'settings':'dashboard';homeTab='counterparties';selectedCustomerId=null;pageStack=[];await dbSave();render();toast('اطلاعات انتخاب‌شده از ابتدا تنظیم شد.');
   }
   async function imageFileToDataUrl(file){
     if(!file)return '';
@@ -1196,18 +1179,13 @@
     if(!sessionAllowedForCurrentTab())return;const ws=activeWs(),old=ws.invoiceProfile||{},logoFile=$('#invoice-logo-file')?.files?.[0],stampFile=$('#invoice-stamp-file')?.files?.[0],sellerSignatureFile=$('#invoice-seller-signature-file')?.files?.[0];
     const logo=logoFile?await imageFileToDataUrl(logoFile):(old.logo||''),stamp=stampFile?await imageFileToDataUrl(stampFile):(old.stamp||''),sellerSignature=sellerSignatureFile?await imageFileToDataUrl(sellerSignatureFile):(old.sellerSignature||'');
     if(!sessionAllowedForCurrentTab()||activeWs()!==ws||!$('#invoice-profile-card'))return;ws.invoiceProfile={storeName:$('#invoice-store-name').value.trim(),address:$('#invoice-store-address').value.trim(),sellerStamp:$('#invoice-seller-stamp').value.trim(),sellerSignature,logo,stamp,paymentInfo:$('#invoice-payment-info').value.trim()};
-    ws.printSetupTipDismissed=true;await dbSave();const btn=$('[data-action=save-invoice-profile]');if(btn&&sessionAllowedForCurrentTab()&&activeWs()===ws){btn.textContent='مشخصات جدید فاکتور ذخیره شد';btn.disabled=true;}
+    await dbSave();const btn=$('[data-action=save-invoice-profile]');if(btn&&sessionAllowedForCurrentTab()&&activeWs()===ws){btn.textContent='مشخصات جدید فاکتور ذخیره شد';btn.disabled=true;}
   }
   for(const name of ['input','change'])document.addEventListener(name,e=>{
     if(!e.target.matches('#invoice-profile-card input,#invoice-profile-card textarea'))return
     const btn=$('[data-action=save-invoice-profile]')
     btn.hidden=false;btn.disabled=false;btn.textContent='ذخیره مشخصات فاکتور'
   })
-  function maybeShowPrintSetupTip(){
-    if(!accessGranted||!data||!activeWs()||data._meta?.printSetupTipShown)return;
-    data._meta={...(data._meta||{}),printSetupTipShown:true};dbSave().catch(console.error);
-    modal('یادآوری راه‌اندازی اولیه',`<div class="notice">برای اینکه فاکتورهای چاپی اطلاعات کامل داشته باشند، از بخش تنظیمات نام فروشگاه، آدرس، مهر و امضا، لوگو، مهر فروشگاه و اطلاعات پرداخت را ثبت کنید. این اطلاعات روی نسخه چاپی و PDF فاکتور درج می‌شوند.</div><div class="modal-actions"><button class="btn" data-action="go-settings">تکمیل تنظیمات فاکتور</button><button class="btn outline" data-action="dismiss-setup-tip">بعداً</button></div>`);
-  }
 
   function renderBackup(){
     const uid=accessUid||''
@@ -1337,7 +1315,7 @@
       const check=f.elements.method.value==='چک'
       f.elements.reference.closest('.field').hidden=!check
       const area=$('#payment-invoice-area',f)
-      const linked=modalMode?.settlementId||activeWs().payments.find(x=>x.id===modalMode?.id)?.settlementId
+      const linked=modalMode?.settlementId||invoiceById(activeWs().payments.find(x=>x.id===modalMode?.id)?.settlementId)
       area.closest('.field').hidden=!!linked||!area.querySelector('[data-invoice-allocation]')
     }
     const val=n=>f.elements.namedItem(n)?.value||'',currency=activeWs().currency;
@@ -1689,7 +1667,7 @@
   }
   function openExpenseForm(expense=null){const e=expense||{};modalMode={kind:'expense',id:expense?.id};const body=`<form id="expense-form"><div class="form-grid">${field('title','شرح هزینه',e.title||'','text',{required:true,span:true})}${field('date','تاریخ',e.date||today(),'date',{required:true})}${field('time','ساعت',e.time||currentTime(),'time',{required:true})}${field('amount','مبلغ',e.amount||'','number',{required:true,min:'1'})}${field('category','دسته هزینه',e.category||'عمومی')}${selectField('method','روش پرداخت',[{value:'نقدی',label:'نقدی'},{value:'کارت یا بانک',label:'کارت یا بانک'},{value:'چک',label:'چک'},{value:'سایر',label:'سایر'}],e.method||'نقدی')}${checkFields(e)}<div class="field span-2"><label>توضیحات</label><textarea name="note">${escapeHtml(e.note||'')}</textarea></div></div><div class="modal-actions"><button class="btn" type="submit">${expense?'ذخیره تغییرات':'ثبت هزینه'}</button><button class="btn outline" type="button" data-action="close-modal">انصراف</button></div></form>`;modal(expense?'ویرایش هزینه':'ثبت هزینه جدید',body);toggleCheckDueDate('#expense-form');}
   function openAdjustmentForm(customerId,adjustment=null,payout=false){
-    if(adjustment?.kind==='due')return openDue(adjustment);const a=adjustment||{},paid=a.kind==='payout'||payout===true;
+    const a=adjustment||{},paid=a.kind==='payout'||payout===true;
     modalMode={kind:paid?'payout':'adjustment',id:a.id};
     const title=paid?'پرداخت به طرف حساب':'اصلاح مانده بدون جابه‌جایی پول';
     modal(title,`<form id="adjustment-form"><div class="form-grid">
@@ -1783,6 +1761,13 @@
         check(name(p.name)&&[p.price,p.costPrice].every(x=>x==null||number(x)))
         check(p.units?.length&&p.units.every(u=>name(u.name)&&number(u.factor)&&u.factor>0))
       }
+      if(ws.reminders!==undefined){
+        rows(ws.reminders)
+        for(const x of ws.reminders){
+          check(people.has(x.customerId)&&['debit','credit'].includes(x.type)&&number(x.amount)&&x.amount>0&&name(x.reason))
+          check(new Date(x.settleDate).toISOString().slice(0,10)===x.settleDate&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(x.settleTime))
+        }
+      }
       for(const key of ['payments','adjustments','expenses','invoices','stockMovements']){
         rows(ws[key])
         for(const x of ws[key]){
@@ -1864,7 +1849,7 @@
     sheets.push({name:'ریز اقلام',rows:[['نوع','شماره فاکتور','تاریخ','طرف حساب','نام کالا','دسته','تعداد','واحد','قیمت واحد','جمع'],...ws.invoices.flatMap(i=>i.items.map(it=>[invoiceTitle(i),i.number,dateFa(i.date),customerById(i.customerId)?.name||'',it.name,it.category||'',Number(it.qty||0),it.unit||'',Number(it.price||0),Number(it.lineTotal||0)]))]});
     sheets.push({name:'دریافت‌ها',rows:[['تاریخ','طرف حساب','مبلغ','روش','سررسید چک','شماره پیگیری','فاکتور تخصیص‌یافته','مبلغ تخصیص','توضیحات'],...ws.payments.flatMap(p=>{const alloc=p.allocations||[];return alloc.length?alloc.map(a=>[dateFa(p.date),customerById(p.customerId)?.name||'',Number(p.amount||0),p.method||'',p.dueDate?dateFa(p.dueDate):'',p.reference||'',invoiceById(a.invoiceId)?.number||'',Number(a.amount||0),p.note||'']):[[dateFa(p.date),customerById(p.customerId)?.name||'',Number(p.amount||0),p.method||'',p.dueDate?dateFa(p.dueDate):'',p.reference||'','',0,p.note||'']];})]});
     sheets.push({name:'هزینه‌ها',rows:[['تاریخ','شرح','دسته','مبلغ','روش پرداخت','سررسید چک','توضیحات'],...[...ws.expenses,...purchaseExpenses(ws)].map(e=>[dateFa(e.date),e.title,e.category||'',Number(e.amount||0),e.method||'',e.dueDate?dateFa(e.dueDate):'',e.note||''])]});
-    sheets.push({name:'موعد تسویه',rows:[['نوع','عنوان','مبلغ','تاریخ','ساعت','یادآوری'],...dueRows().map(x=>[x.side==='payables'?'بدهی':'طلب',x.name,x.amount,dateFa(x.day),x.time,x.source.muted?'خاموش':'روشن'])]});
+    sheets.push({name:'یادآورها (غیرمالی)',rows:[['نوع','عنوان','مبلغ','تاریخ','ساعت','یادآوری'],...dueRows().map(x=>[x.side==='payables'?'بدهی':'طلب',x.name,x.amount,dateFa(x.day),x.time,x.source.muted?'خاموش':'روشن'])]});
     sheets.push({name:'موجودی فعلی',rows:[['نام کالا','موجودی قابل نمایش','تعداد کل به واحد پایه','واحد پایه'],...ws.products.filter(p=>!p.service).map(p=>[p.name,stockBreakdown(p,productStock(ws,p.id)),productStock(ws,p.id),p.baseUnit||p.unit||''])]});
     sheets.push({name:'گردش انبار',rows:[['تاریخ','کالا','نوع','تعداد وارد/خارج','واحد ثبت','ضریب تبدیل','مقدار معادل','واحد شمارش','توضیحات'],...(ws.stockMovements||[]).map(m=>[dateFa(m.date),productById(m.productId)?.name||'کالای حذف‌شده',m.type==='in'?'ورود':'خروج',Number(m.qty||0),m.unit||'',Number(m.unitFactor||1),Number(m.baseQty||0),productById(m.productId)?.baseUnit||'',m.note||''])]});
     sheets.push({name:'اصلاح مانده و پرداخت',rows:[['تاریخ','طرف حساب','نوع','مبلغ','شرح','توضیحات'],...ws.adjustments.map(a=>[dateFa(a.date),customerById(a.customerId)?.name||'',a.kind==='payout'?'پرداخت · '+a.method:a.type==='credit'?'افزایش بستانکاری':'افزایش بدهی',Number(a.amount||0),a.reason||'',a.note||''])]});
@@ -1938,16 +1923,10 @@
       case 'go-receivables':setPage('receivables');break;
       case 'go-payables':setPage('payables');break;
       case 'add-due':openDue();break;
-      case 'settle-due':startSettlement(dueRows().find(x=>x.source.id===targetId)?.source,page==='payables');break;
-      case 'pay-purchase':startSettlement(invoiceById(targetId),true);break;
-      case 'open-check':{
-        const x=dueRows().find(x=>x.source.id===targetId)?.source;if(!x)break;
-        if(ws.payments.includes(x))openPaymentForm(x);else if(ws.expenses.includes(x))openExpenseForm(x);else openAdjustmentForm('',x);break;
-      }
-      case 'check-clear':{
-        const check=dueRows().find(x=>x.source.id===targetId&&x.kind==='check')?.source;
-        if(check){check.cleared=!check.cleared;saveAndRender()}break;
-      }
+      case 'edit-reminder':{const reminder=ws.reminders.find(x=>x.id===targetId);if(reminder)openDue(reminder);break}
+      case 'delete-reminder':await deleteReminder(ws,el.dataset.kind,targetId);break
+      case 'pay-purchase':startPurchasePayment(invoiceById(targetId));break;
+
       case 'assistant':await assistantView(el.dataset.view||'chat');break;
       case 'go-back':goBack();break;
       case 'open-calendar':openJalaliCalendar(el.dataset.dateId);break;
@@ -1985,7 +1964,7 @@
       case 'cloud-signout':cloudLogout();break;
       case 'copy-cloud-uid':if(cloudUser?.uid)navigator.clipboard?.writeText(cloudUser.uid).then(()=>toast('شناسه کاربری کپی شد.')).catch(()=>toast('کپی شناسه انجام نشد.'));break;
       case 'close-modal':if(pendingInvoiceModal)resumeInvoiceModal();else if(phraseCatalogReturn){phraseCatalogReturn=false;closeModal();openPhraseCatalog();}else closeModal();break;
-      case 'dismiss-setup-tip':closeModal();break;
+
       case 'home-tab-counterparties':homeTab='counterparties';currentSearch='';render();break;
       case 'home-tab-transactions':homeTab='transactions';currentSearch='';render();break;
       case 'add-customer':openCustomerForm();break;
@@ -1994,7 +1973,7 @@
       case 'edit-customer':openCustomerForm(customerById(targetId));break;
       case 'view-customer':selectedCustomerId=targetId;closeModal();setPage('customer-detail');break;
       case 'back-customers':setPage('dashboard');homeTab='counterparties';render();break;
-      case 'delete-customer':{const c=customerById(targetId);if(!c)break;if(!safeRemoval(ws.invoices.filter(i=>i.customerId===targetId)))break;const linkedInvoices=ws.invoices.filter(i=>i.customerId===targetId).map(i=>i.id);if(confirm(`طرف حساب «${c.name}» همراه با تمام فاکتورها، دریافت‌ها، پرداخت‌ها و اصلاح‌حساب‌هایش حذف شود؟ این کار گزارش‌های مالی و موجودی حاصل از فاکتورها را تغییر می‌دهد و بازگردانی ندارد.`)){ws.invoices=ws.invoices.filter(i=>i.customerId!==targetId);ws.payments=ws.payments.filter(p=>p.customerId!==targetId);ws.payments.forEach(p=>p.allocations=(p.allocations||[]).filter(a=>!linkedInvoices.includes(a.invoiceId)));ws.adjustments=ws.adjustments.filter(a=>a.customerId!==targetId);ws.customers=ws.customers.filter(x=>x.id!==targetId);selectedCustomerId=null;saveAndRender();toast('طرف حساب و سوابق وابسته حذف شدند.');}break;}
+      case 'delete-customer':{const c=customerById(targetId);if(!c)break;if(!safeRemoval(ws.invoices.filter(i=>i.customerId===targetId)))break;const linkedInvoices=ws.invoices.filter(i=>i.customerId===targetId).map(i=>i.id);if(confirm(`طرف حساب «${c.name}» همراه با تمام فاکتورها، دریافت‌ها، پرداخت‌ها و اصلاح‌حساب‌ها و یادآورهایش حذف شود؟ این کار گزارش‌های مالی و موجودی حاصل از فاکتورها را تغییر می‌دهد و بازگردانی ندارد.`)){ws.invoices=ws.invoices.filter(i=>i.customerId!==targetId);ws.payments=ws.payments.filter(p=>p.customerId!==targetId);ws.payments.forEach(p=>p.allocations=(p.allocations||[]).filter(a=>!linkedInvoices.includes(a.invoiceId)));ws.adjustments=ws.adjustments.filter(a=>a.customerId!==targetId);ws.reminders=ws.reminders.filter(x=>x.customerId!==targetId);ws.customers=ws.customers.filter(x=>x.id!==targetId);selectedCustomerId=null;saveAndRender();toast('طرف حساب و سوابق وابسته حذف شدند.');}break;}
       case 'delete-product':await deleteProduct(ws,productById(targetId));break;
       case 'add-product':openProductForm();break;
       case 'add-stock':openStockForm(targetId||'');break;
@@ -2010,14 +1989,14 @@
       case 'share-invoice':shareInvoice(targetId);break;
       case 'add-payment':openPaymentForm(null,el?.dataset.customer||'');break;
       case 'edit-payment':openPaymentForm(ws.payments.find(p=>p.id===targetId));break;
-      case 'delete-payment':if(confirm(ws.payments.find(p=>p.id===targetId)?.settlementId?'با حذف این دریافت، طلب مربوط به آن به همین میزان دوباره باز می‌شود. دریافت حذف شود؟':'این دریافت حذف شود؟')){ws.payments=ws.payments.filter(p=>p.id!==targetId);saveAndRender();toast('دریافت حذف شد.');}break;
+      case 'delete-payment':if(confirm('این دریافت حذف شود؟')){ws.payments=ws.payments.filter(p=>p.id!==targetId);saveAndRender();toast('دریافت حذف شد.');}break;
       case 'edit-adjustment':openAdjustmentForm('',ws.adjustments.find(a=>a.id===targetId));break;
-      case 'restore-due':case 'delete-adjustment':{
+      case 'delete-adjustment':{
         const source=ws.adjustments.find(x=>x.id===targetId)
         if(!source)break
-        if(source.kind==='due'){await changeDue(ws,source,action==='restore-due');break}
-        if(action==='restore-due')break
-        const prompt=source.kind!=='payout'?'این اصلاح مانده حذف شود؟':source.settlementId?
+
+
+        const prompt=source.kind!=='payout'?'این اصلاح مانده حذف شود؟':invoiceById(source.settlementId)?
           'با حذف این پرداخت، مبلغ '+money(source.amount)+' دوباره به ماندهٔ پرداخت‌نشده اضافه می‌شود. پرداخت حذف شود؟':'این پرداخت حذف شود؟'
         if(confirm(prompt)){ws.adjustments=ws.adjustments.filter(a=>a.id!==targetId);saveAndRender();toast('رکورد حذف شد.')}
         break
@@ -2082,7 +2061,7 @@
     if(cloudStatus==='error')return 'همگام‌سازی انجام نشد. اطلاعات محلی دست‌نخورده باقی مانده است.';
     return 'وضعیت اتصال فضای ابری نامشخص است.';
   }
-  function hasBusinessData(source){return (source?.workspaces||[]).some(w=>['customers','products','invoices','payments','expenses','adjustments','stockMovements','books','transfers'].some(k=>(w[k]||[]).length));}
+  function hasBusinessData(source){return (source?.workspaces||[]).some(w=>['customers','products','invoices','payments','expenses','adjustments','reminders','stockMovements','books','transfers'].some(k=>(w[k]||[]).length));}
   function checkpoint(key,value){
     return new Promise((resolve,reject)=>{
       const tx=db.transaction(STORE_NAME,'readwrite');
@@ -2119,7 +2098,7 @@
       scale(ws.books,['opening']);scale(ws.transfers,['amount']);scale(ws.customers,['openingBalance']);scale(ws.products,['price','costPrice']);
       scale(ws.invoices,['subtotal','discount','total']);
       for(const i of ws.invoices)scale(i.items,['price','costPrice','lineTotal']);
-      for(const list of [ws.payments,ws.adjustments,ws.expenses])scale(list,['amount']);
+      for(const list of [ws.payments,ws.adjustments,ws.reminders,ws.expenses])scale(list,['amount']);
       for(const p of ws.payments)scale(p.allocations,['amount']);
     }
     return true;
